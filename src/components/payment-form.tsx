@@ -366,8 +366,6 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         }
       }
       form.reset();
-      setSelectedToken(null);
-      setSelectedChainId(undefined);
 
       // Call onSuccess callback if provided
       if (onSuccess) {
