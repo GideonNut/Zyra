@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
       id,
       paymentProvider: "thirdweb",
       title: title.trim(),
-      description: description?.trim() || undefined,
+      ...(description?.trim() ? { description: description.trim() } : {}),
       link: `${baseUrl.replace(/\/$/, "")}/${id}`,
       receiver: seller,
       amount: amountAtomic,
