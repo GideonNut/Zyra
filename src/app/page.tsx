@@ -583,10 +583,10 @@ export default function Home() {
               {/* Right: Large Illustration */}
               <div className="flex justify-center">
                 <Image
-                  src="/absurd/absurd-intro-04.jpg"
-                  alt="Absurd Design Illustration"
-                  width={500}
-                  height={500}
+                  src="/gta.PNG"
+                  alt="GTA-inspired artwork of a man seated in a city at night"
+                  width={1672}
+                  height={941}
                   priority
                   className="w-full max-w-xs md:max-w-none h-auto object-contain"
                 />
