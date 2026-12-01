@@ -105,16 +105,16 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const staticRes = await fetch(`/brands/${slug}/brand.json`, { cache: "no-store" });
-      if (staticRes.ok) {
-        const data: Brand = await staticRes.json();
+      const apiRes = await fetch(`/api/brands/${slug}`, { cache: "no-store" });
+      if (apiRes.ok) {
+        const data: Brand = await apiRes.json();
         setBrand(data);
         return;
       }
 
-      const apiRes = await fetch(`/api/brands/${slug}`, { cache: "no-store" });
-      if (apiRes.ok) {
-        const data: Brand = await apiRes.json();
+      const staticRes = await fetch(`/brands/${slug}/brand.json`, { cache: "no-store" });
+      if (staticRes.ok) {
+        const data: Brand = await staticRes.json();
         setBrand(data);
         return;
       }
