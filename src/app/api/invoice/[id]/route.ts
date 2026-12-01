@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAllInvoices } from '@/lib/invoice-storage';
 import { deleteCompanyInvoice, getCompanyInvoiceById } from '@/lib/company-invoice-storage';
 import { deleteCompanyCryptoInvoice } from '@/lib/crypto-invoice-storage';
+import { deleteThirdwebPaymentLink } from '@/lib/payment-link-storage';
 
 export async function GET(
   request: NextRequest,
@@ -58,7 +59,9 @@ export async function DELETE(
     const type = searchParams.get('type')?.toLowerCase();
 
     if (type === 'crypto') {
-      const deleted = await deleteCompanyCryptoInvoice(id, companySlug ?? undefined);
+      const deleted =
+        (await deleteCompanyCryptoInvoice(id, companySlug ?? undefined)) ||
+        (await deleteThirdwebPaymentLink(id, companySlug ?? undefined));
       if (!deleted) {
         return NextResponse.json({ error: 'Sale not found' }, { status: 404 });
       }

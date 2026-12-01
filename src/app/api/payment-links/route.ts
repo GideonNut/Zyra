@@ -1,23 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listStellarPaymentLinks } from "@/lib/payment-link-storage";
+import {
+  listStellarPaymentLinks,
+  listThirdwebPaymentLinks,
+} from "@/lib/payment-link-storage";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const receiver = searchParams.get("receiver");
   const companySlug = searchParams.get("companySlug");
+  const seller = searchParams.get("seller");
 
-  if (!receiver && !companySlug) {
+  if (!receiver && !companySlug && !seller) {
     return NextResponse.json(
-      { error: "Receiver address or companySlug is required" },
+      { error: "Receiver, seller address, or companySlug is required" },
       { status: 400 }
     );
   }
 
   try {
-    const links = await listStellarPaymentLinks({
-      companySlug: companySlug || undefined,
-      receiver: receiver || undefined,
-    });
+    const [stellarLinks, thirdwebLinks] = await Promise.all([
+      receiver || companySlug
+        ? listStellarPaymentLinks({
+            companySlug: companySlug || undefined,
+            receiver: receiver || undefined,
+          })
+        : Promise.resolve([]),
+      seller || companySlug
+        ? listThirdwebPaymentLinks({
+            companySlug: companySlug || undefined,
+            seller: seller || undefined,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const links = [...stellarLinks, ...thirdwebLinks].sort((a, b) =>
+      (b.createdAt || "").localeCompare(a.createdAt || "")
+    );
 
     return NextResponse.json({ data: links });
   } catch (error) {

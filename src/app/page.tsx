@@ -6,6 +6,7 @@ import { PaymentForm } from "@/components/payment-form";
 import { useActiveAccount } from "thirdweb/react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { STELLAR_DECIMALS } from "@/lib/stellar";
+import { getStellarReceiver } from "@/lib/payment-methods";
 import {
   Table,
   TableBody,
@@ -49,11 +50,13 @@ import Link from "next/link";
 
 interface PaymentLink {
   id: string;
+  paymentProvider?: "thirdweb";
   title: string;
   description?: string;
   link: string;
   receiver: string;
   amount: string;
+  checkoutAmount?: string;
   destinationToken: {
     chainId: number;
     address: string;
@@ -180,17 +183,18 @@ export default function Home() {
       setPayments([]);
       setMobileMoneyInvoices([]);
 
-      const stellarReceiver = brand?.payment?.receiver;
+      const stellarReceiver = getStellarReceiver(brand?.payment);
+      const dashboardParams = new URLSearchParams();
+      if (stellarReceiver) dashboardParams.set("receiver", stellarReceiver);
+      if (account?.address) dashboardParams.set("seller", account.address);
       const linksUrl = slug
         ? `/api/payment-links?companySlug=${encodeURIComponent(slug)}`
-        : stellarReceiver
-          ? `/api/payment-links?receiver=${encodeURIComponent(stellarReceiver)}`
+        : dashboardParams.toString()
+          ? `/api/payment-links?${dashboardParams.toString()}`
           : null;
       const paymentsUrl = slug
         ? `/api/payments?companySlug=${encodeURIComponent(slug)}`
-        : stellarReceiver
-          ? `/api/payments?receiver=${encodeURIComponent(stellarReceiver)}`
-          : "/api/payments";
+        : `/api/payments?${dashboardParams.toString()}`;
 
       const linksData = linksUrl
         ? await (await fetch(linksUrl, { cache: "no-store" })).json()
@@ -282,6 +286,12 @@ export default function Home() {
       createdAt: link.createdAt,
       destinationToken: link.destinationToken,
       priceUsd: link.priceUsd,
+      metadata: link.paymentProvider === "thirdweb" && link.checkoutAmount
+        ? {
+            original_amount: Number(link.checkoutAmount),
+            original_currency: "USD",
+          }
+        : undefined,
     }));
 
     const mobileInvoices: Invoice[] = mobileMoneyInvoices.map(invoice => ({

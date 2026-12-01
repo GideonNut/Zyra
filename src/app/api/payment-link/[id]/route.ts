@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getFirestoreInstance, COLLECTIONS } from "@/lib/firestore";
-import { getStellarPaymentLink } from "@/lib/payment-link-storage";
+import {
+  getStellarPaymentLink,
+  getThirdwebPaymentLink,
+} from "@/lib/payment-link-storage";
 
 export async function GET(
   request: NextRequest,
@@ -9,6 +12,11 @@ export async function GET(
   const { id } = await params;
 
   try {
+    const thirdwebLink = await getThirdwebPaymentLink(id);
+    if (thirdwebLink) {
+      return NextResponse.json({ data: thirdwebLink });
+    }
+
     const link = await getStellarPaymentLink(id);
     if (!link) {
       return NextResponse.json({ error: "Payment link not found" }, { status: 404 });

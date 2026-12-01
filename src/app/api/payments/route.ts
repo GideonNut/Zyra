@@ -1,21 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listStellarPaymentLinks } from "@/lib/payment-link-storage";
+import {
+  listStellarPaymentLinks,
+  listThirdwebPaymentLinks,
+} from "@/lib/payment-link-storage";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const companySlug = searchParams.get("companySlug");
   const receiver = searchParams.get("receiver");
+  const seller = searchParams.get("seller");
 
   try {
-    const links = await listStellarPaymentLinks({
-      companySlug: companySlug || undefined,
-      receiver: receiver || undefined,
-    });
+    const [stellarLinks, thirdwebLinks] = await Promise.all([
+      receiver || companySlug
+        ? listStellarPaymentLinks({
+            companySlug: companySlug || undefined,
+            receiver: receiver || undefined,
+          })
+        : Promise.resolve([]),
+      seller || companySlug
+        ? listThirdwebPaymentLinks({
+            companySlug: companySlug || undefined,
+            seller: seller || undefined,
+          })
+        : Promise.resolve([]),
+    ]);
+    const links = [...stellarLinks, ...thirdwebLinks];
 
     const paid = links
       .filter((link) => link.status === "paid")
       .map((link) => ({
-        id: link.stellarTxHash || link.id,
+        id: ("paymentProvider" in link ? link.transactionHash : link.stellarTxHash) || link.id,
         paymentLinkId: link.id,
         status: "completed",
         amount: link.amount,

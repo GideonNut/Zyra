@@ -3,6 +3,9 @@
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { CheckoutWidget } from "thirdweb/react";
+import { base } from "thirdweb/chains";
+import { client } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Mail, Phone, Check } from "lucide-react";
@@ -17,14 +20,17 @@ interface InvoiceBreakdown {
 
 interface PaymentLinkDetails {
   id: string;
+  paymentProvider?: "thirdweb";
   title: string;
   description?: string;
   link: string;
   stellarPayUri?: string;
   receiver: string;
   amount: string;
+  checkoutAmount?: string;
   memo?: string;
   asset?: string;
+  companySlug?: string | null;
   status?: "paid" | "unpaid";
   stellarTxHash?: string;
   destinationToken: {
@@ -51,6 +57,7 @@ export default function InvoicePage() {
   const [tokenPrice, setTokenPrice] = useState<number | undefined>(undefined);
   const [paid, setPaid] = useState(false);
   const [stellarTxHash, setStellarTxHash] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchPaymentLink = async () => {
@@ -69,7 +76,7 @@ export default function InvoicePage() {
         setPaymentLink(data.data);
         if (data.data?.status === "paid") {
           setPaid(true);
-          setStellarTxHash(data.data.stellarTxHash || null);
+          setStellarTxHash(data.data.stellarTxHash || data.data.transactionHash || null);
         }
 
         const symbol = data.data?.destinationToken?.symbol;
@@ -89,7 +96,10 @@ export default function InvoicePage() {
           }
         }
 
-        const qrSource = data.data?.stellarPayUri || data.data?.link;
+        const qrSource =
+          data.data?.paymentProvider === "thirdweb"
+            ? undefined
+            : data.data?.stellarPayUri || data.data?.link;
         if (qrSource) {
           const qrDataUrl = await QRCode.toDataURL(qrSource, {
             width: 180,
@@ -120,19 +130,22 @@ export default function InvoicePage() {
 
     const poll = async () => {
       try {
-        const res = await fetch("/api/stellar/verify-payment", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id }),
-        });
+        const isThirdwebLink = paymentLink?.paymentProvider === "thirdweb";
+        const res = isThirdwebLink
+          ? await fetch(`/api/thirdweb/verify-payment?id=${encodeURIComponent(id)}`)
+          : await fetch("/api/stellar/verify-payment", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id }),
+            });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && data.paid) {
           setPaid(true);
-          setStellarTxHash(data.stellarTxHash || null);
+          setStellarTxHash(data.stellarTxHash || data.transactionHash || null);
         }
       } catch (err) {
-        console.warn("Stellar payment poll failed:", err);
+        console.warn("Invoice payment status poll failed:", err);
       }
     };
 
@@ -142,7 +155,42 @@ export default function InvoicePage() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [id, paid]);
+  }, [id, paid, paymentLink?.paymentProvider]);
+
+  const handleThirdwebSuccess = async (statuses: Array<{
+    status: string;
+    destinationChainId?: number;
+    transactions?: Array<{ chainId: number; transactionHash: string }>;
+  }>) => {
+    if (!paymentLink) return;
+    const completed = statuses.find(
+      (status) => status.status === "COMPLETED" && status.destinationChainId === base.id
+    );
+    const transaction = completed?.transactions?.find((item) => item.chainId === base.id);
+    if (!transaction) {
+      setPaymentError("Thirdweb completed checkout but did not return a Base transaction hash.");
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/thirdweb/verify-payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: paymentLink.id, transactionHash: transaction.transactionHash }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.paid) {
+        throw new Error(result.error || "Unable to verify the Base USDC payment");
+      }
+
+      setPaid(true);
+      setStellarTxHash(result.transactionHash || transaction.transactionHash);
+      setPaymentError(null);
+    } catch (error) {
+      console.error("Failed to verify Thirdweb checkout:", error);
+      setPaymentError(error instanceof Error ? error.message : "Unable to verify payment");
+    }
+  };
 
   const formatAmount = (amount: string, decimals: number = STELLAR_DECIMALS) => {
     const num = Number(amount) / Math.pow(10, decimals);
@@ -240,7 +288,7 @@ export default function InvoicePage() {
           <Card className="bg-card border-border shadow-xl">
             <CardContent className="p-6">
               <div className="space-y-6">
-                <div className="flex justify-center">
+                  <div className="flex justify-center">
                   <div className="bg-gradient-to-br from-muted to-muted/80 p-8 rounded-2xl border-2 border-primary/30 shadow-2xl">
                     <div className="text-center mb-4">
                       <h3 className="text-sm font-bold text-primary uppercase tracking-wide">Loading Invoice</h3>
@@ -365,6 +413,43 @@ export default function InvoicePage() {
                 </div>
               )}
 
+              {paymentLink.paymentProvider === "thirdweb" ? (
+                <div className="space-y-3">
+                  {paid ? (
+                    <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-center text-sm font-semibold text-emerald-600">
+                      Base USDC payment received
+                    </p>
+                  ) : (
+                    <CheckoutWidget
+                      client={client}
+                      chain={base}
+                      amount={paymentLink.checkoutAmount || formatAmount(paymentLink.amount, dec)}
+                      seller={paymentLink.receiver as `0x${string}`}
+                      tokenAddress={paymentLink.destinationToken.address as `0x${string}`}
+                      supportedTokens={{
+                        [base.id]: [{
+                          address: paymentLink.destinationToken.address,
+                          name: "USDC",
+                          symbol: "USDC",
+                        }],
+                      }}
+                      paymentMethods={["crypto"]}
+                      name={paymentLink.title}
+                      description={paymentLink.description}
+                      purchaseData={{
+                        paymentLinkId: paymentLink.id,
+                        companySlug: paymentLink.companySlug,
+                      }}
+                      onSuccess={({ statuses }) => void handleThirdwebSuccess(statuses)}
+                      onError={(error) => setPaymentError(error.message)}
+                      showThirdwebBranding
+                    />
+                  )}
+                  {paymentError && (
+                    <p role="alert" className="text-sm text-destructive">{paymentError}</p>
+                  )}
+                </div>
+              ) : (
               <div className="flex justify-center">
                 <div className="bg-gradient-to-br from-muted to-muted/80 p-8 rounded-2xl border-2 border-primary/30 shadow-2xl">
                   <div className="text-center mb-4">
@@ -390,6 +475,7 @@ export default function InvoicePage() {
                   </div>
                 </div>
               </div>
+              )}
 
               <div className="text-center py-4 bg-muted rounded-lg border border-border">
                 <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
@@ -397,7 +483,7 @@ export default function InvoicePage() {
                 </h3>
                 <p className="text-3xl font-bold text-foreground mb-2">{totalDisplay}</p>
                 <p className="text-xs text-muted-foreground">
-                  {formatAmount(paymentLink.amount, dec)} {sym} on Stellar
+                  {formatAmount(paymentLink.amount, dec)} {sym} on {paymentLink.paymentProvider === "thirdweb" ? "Base" : "Stellar"}
                 </p>
                 <div className="w-16 h-1 bg-primary mx-auto rounded-full mt-2"></div>
               </div>
@@ -405,11 +491,13 @@ export default function InvoicePage() {
               {paid ? (
                 <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-center space-y-2">
                   <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                    Payment received on Stellar
+                    Payment received on {paymentLink.paymentProvider === "thirdweb" ? "Base" : "Stellar"}
                   </p>
                   {stellarTxHash && (
                     <a
-                      href={explorerTxUrl(stellarTxHash)}
+                      href={paymentLink.paymentProvider === "thirdweb"
+                        ? `https://basescan.org/tx/${stellarTxHash}`
+                        : explorerTxUrl(stellarTxHash)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-xs text-primary underline"
@@ -420,19 +508,23 @@ export default function InvoicePage() {
                 </div>
               ) : (
                 <p className="text-center text-xs text-muted-foreground">
-                  Waiting for a Stellar payment with memo <span className="font-mono">{paymentLink.memo}</span>
+                  {paymentLink.paymentProvider === "thirdweb"
+                    ? "Complete the checkout above to pay with USDC on Base."
+                    : <>Waiting for a Stellar payment with memo <span className="font-mono">{paymentLink.memo}</span></>}
                 </p>
               )}
 
               <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2 text-sm">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Network</span>
-                  <span className="font-medium">Stellar</span>
+                  <span className="font-medium">{paymentLink.paymentProvider === "thirdweb" ? "Base" : "Stellar"}</span>
                 </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Destination</span>
                   <a
-                    href={explorerAccountUrl(paymentLink.receiver)}
+                    href={paymentLink.paymentProvider === "thirdweb"
+                      ? `https://basescan.org/address/${paymentLink.receiver}`
+                      : explorerAccountUrl(paymentLink.receiver)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="font-mono text-xs truncate max-w-[60%] text-primary"

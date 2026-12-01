@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { useState, useEffect } from "react";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
 import { StellarAssetCode, toStroops } from "@/lib/stellar";
+import { useActiveAccount } from "thirdweb/react";
 import {
   getPaystackPublicKey,
   getStellarReceiver,
@@ -51,7 +52,7 @@ const formSchema = z.object({
     message: "Amount must be a valid number",
   }),
   currency: z.enum(["GHS", "USD", "CRYPTO"]).default("GHS"),
-  paymentMethod: z.enum(["mobile_money", "card", "crypto", "cash"]).default("mobile_money"),
+  paymentMethod: z.enum(["mobile_money", "card", "crypto", "thirdweb_crypto", "cash"]).default("mobile_money"),
   email: z.string().email("Enter a valid email address").or(z.literal("")).optional(),
   skipPayment: z.boolean().optional().default(false),
   description: z.string().optional(),
@@ -72,11 +73,12 @@ const formSchema = z.object({
   }
 });
 
-function paymentMethodsForBrand(brand: Brand | undefined) {
+function paymentMethodsForBrand(brand: Brand | undefined, hasThirdwebWallet: boolean) {
   const mobileMoney = hasMobileMoneyPaymentConfiguration(brand?.payment);
   const crypto = hasCryptoPaymentConfiguration(brand?.payment);
+  const thirdwebCrypto = hasThirdwebWallet && !brand?.inventory?.enabled;
   const cash = !!brand?.payment?.cashEnabled;
-  return { mobileMoney, crypto, cash };
+  return { mobileMoney, crypto, thirdwebCrypto, cash };
 }
 
 function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantity: number) {
@@ -101,7 +103,8 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<StellarAssetCode>("USDC");
-  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "crypto" | "cash">("mobile_money");
+  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "crypto" | "thirdweb_crypto" | "cash">("mobile_money");
+  const account = useActiveAccount();
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({});
   
   const form = useForm<FormValues>({
@@ -136,15 +139,20 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
     loadSettings();
   }, []);
 
-  const { mobileMoney: mobileMoneyAvailable, crypto: cryptoAvailable, cash: cashAvailable } =
-    paymentMethodsForBrand(brand);
+  const {
+    mobileMoney: mobileMoneyAvailable,
+    crypto: cryptoAvailable,
+    thirdwebCrypto: thirdwebCryptoAvailable,
+    cash: cashAvailable,
+  } = paymentMethodsForBrand(brand, Boolean(account?.address));
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
-    const available: Array<"mobile_money" | "card" | "crypto" | "cash"> = [];
+    const available: Array<"mobile_money" | "card" | "crypto" | "thirdweb_crypto" | "cash"> = [];
     if (mobileMoneyAvailable) available.push("mobile_money");
     if (mobileMoneyAvailable) available.push("card");
     if (cryptoAvailable) available.push("crypto");
+    if (thirdwebCryptoAvailable) available.push("thirdweb_crypto");
     if (cashAvailable) available.push("cash");
     if (available.length === 0) return;
     if (!available.includes(current)) {
@@ -152,10 +160,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       form.setValue("paymentMethod", next);
       setPaymentMethod(next);
     }
-  }, [mobileMoneyAvailable, cryptoAvailable, cashAvailable, form]);
+  }, [mobileMoneyAvailable, cryptoAvailable, thirdwebCryptoAvailable, cashAvailable, form]);
 
   useEffect(() => {
-    if (paymentMethod !== "crypto" && form.getValues("currency") === "CRYPTO") {
+    if (paymentMethod === "thirdweb_crypto") {
+      form.setValue("currency", "CRYPTO");
+    } else if (paymentMethod !== "crypto" && form.getValues("currency") === "CRYPTO") {
       form.setValue("currency", "GHS");
     }
   }, [paymentMethod, form]);
@@ -245,7 +255,38 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
           return;
         }
       }
-      if (values.paymentMethod === "crypto") {
+      if (values.paymentMethod === "thirdweb_crypto") {
+        if (!account?.address) {
+          alert("Connect your Thirdweb wallet before creating a Base crypto invoice");
+          return;
+        }
+
+        if (values.currency !== "CRYPTO") {
+          alert("Thirdweb crypto invoices must be priced in USDC");
+          return;
+        }
+
+        const response = await fetch("/api/create-thirdweb-payment-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: values.customerName,
+            description: values.description || undefined,
+            amount: values.amount,
+            seller: account.address,
+            companySlug: slug,
+          }),
+        });
+
+        if (!response.ok) {
+          const result = await response.json().catch(() => null);
+          throw new Error(result?.error || "Failed to create Thirdweb invoice");
+        }
+
+        const data = await response.json();
+        setPaymentLink(data.link);
+        window.open(data.link, "_blank");
+      } else if (values.paymentMethod === "crypto") {
         const receiver = getStellarReceiver(brand?.payment);
         if (!receiver) {
           alert("This company has no Stellar receiving address configured");
@@ -475,6 +516,26 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       </Button>
                       <Button
                         type="button"
+                        variant={field.value === "thirdweb_crypto" ? "default" : "outline"}
+                        disabled={!thirdwebCryptoAvailable}
+                        onClick={() => {
+                          field.onChange("thirdweb_crypto");
+                          setPaymentMethod("thirdweb_crypto");
+                          form.setValue("currency", "CRYPTO");
+                        }}
+                        className="flex-1 min-w-[7rem]"
+                        title={
+                          brand?.inventory?.enabled
+                            ? "Base checkout requires a fixed USDC amount; use Stellar or disable inventory pricing"
+                            : !account?.address
+                              ? "Connect your Thirdweb wallet to use Base checkout"
+                              : undefined
+                        }
+                      >
+                        EVM Crypto (Base)
+                      </Button>
+                      <Button
+                        type="button"
                         variant={field.value === "mobile_money" ? "default" : "outline"}
                         disabled={!mobileMoneyAvailable}
                         onClick={() => {
@@ -518,7 +579,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 </FormItem>
               )}
             />
-            {(!mobileMoneyAvailable && !cryptoAvailable && !cashAvailable) && (
+            {(!mobileMoneyAvailable && !cryptoAvailable && !thirdwebCryptoAvailable && !cashAvailable) && (
               <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
                 Add a Stellar receiver or Paystack public key in brand payment settings, or configure the platform-wide default.
               </p>
@@ -570,6 +631,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       <option value="GHS">GHS - Ghana Cedi</option>
                       <option value="USD">USD - US Dollar</option>
                       {paymentMethod === "crypto" && <option value="CRYPTO">Crypto</option>}
+                      {paymentMethod === "thirdweb_crypto" && <option value="CRYPTO">USDC on Base</option>}
                     </select>
                   </FormControl>
                   <FormMessage />
@@ -870,7 +932,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             <Button
               type="submit"
               className="w-full"
-              disabled={isCreating || (!mobileMoneyAvailable && !cryptoAvailable && !cashAvailable)}
+              disabled={isCreating || (!mobileMoneyAvailable && !cryptoAvailable && !thirdwebCryptoAvailable && !cashAvailable)}
             >
               {isCreating ? (
                 <>
@@ -881,7 +943,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       ? "Recording..."
                       : paymentMethod === "mobile_money"
                         ? "Processing..."
-                        : paymentMethod === "card"
+                        : paymentMethod === "card" || paymentMethod === "thirdweb_crypto"
                           ? "Processing..."
                         : "Creating..."}
                 </>
@@ -891,6 +953,8 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 brand?.payment?.skipPayments ? "Record Sale" : "Process Payment"
               ) : paymentMethod === "card" ? (
                 "Pay by Card"
+              ) : paymentMethod === "thirdweb_crypto" ? (
+                "Create Base USDC Invoice"
               ) : (
                 "Create Invoice"
               )}

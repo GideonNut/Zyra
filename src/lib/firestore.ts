@@ -65,5 +65,5 @@ export const COLLECTIONS = {
   PAYMENT_LINK_BREAKDOWN: 'paymentLinkBreakdown',
   STELLAR_REGISTRY: 'stellarRegistry',
   STELLAR_PAYMENT_LINKS: 'stellarPaymentLinks',
+  THIRDWEB_PAYMENT_LINKS: 'thirdwebPaymentLinks',
 } as const;
-
