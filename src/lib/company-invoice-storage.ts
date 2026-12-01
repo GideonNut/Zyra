@@ -21,7 +21,7 @@ export interface CompanyMobileMoneyInvoice {
   description: string;
   amount: string;
   currency: string;
-  paymentMethod: 'mobile_money';
+  paymentMethod: 'mobile_money' | 'card';
   reference: string;
   customer: Record<string, unknown>;
   paid_at: string;
@@ -101,7 +101,7 @@ export async function saveCompanyInvoice(slug: string, invoice: Omit<CompanyInvo
         ? 'crypto'
         : invoice.paymentMethod === 'cash'
           ? 'cash'
-          : 'mobile_money';
+          : invoice.paymentMethod;
     const id = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     const createdAt = new Date().toISOString();
     

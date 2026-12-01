@@ -39,7 +39,7 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
   const normalizeInvoiceData = (invoice: unknown): InvoiceData => {
     try {
       const inv = invoice as Record<string, unknown>;
-      if (inv.paymentMethod === "mobile_money") {
+      if (inv.paymentMethod === "mobile_money" || inv.paymentMethod === "card") {
         const metadata = inv.metadata as Record<string, unknown> | undefined;
         const customer = inv.customer as Record<string, unknown> | undefined;
         
@@ -49,7 +49,7 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
           description: (inv.description as string) || "N/A",
           amount: (metadata?.original_amount as number)?.toString() || "0",
           currency: (metadata?.original_currency as string) || "N/A",
-          paymentMethod: "Mobile Money",
+          paymentMethod: inv.paymentMethod === "card" ? "Card" : "Mobile Money",
           status: "Paid",
           customerName: (metadata?.customer_name as string) || (inv.title as string) || "N/A",
           customerEmail: (customer?.email as string) || "N/A",
@@ -356,10 +356,10 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
               <span>Total invoices: {invoices.length}</span>
               <div className="flex gap-2">
                 <Badge variant="outline" className="text-xs">
-                  {invoices.filter(inv => (inv as Record<string, unknown>).paymentMethod === "mobile_money").length} Mobile Money
+                  {invoices.filter(inv => ["mobile_money", "card"].includes(String((inv as Record<string, unknown>).paymentMethod))).length} Mobile Money / Card
                 </Badge>
                 <Badge variant="outline" className="text-xs">
-                  {invoices.filter(inv => (inv as Record<string, unknown>).paymentMethod !== "mobile_money").length} Crypto
+                  {invoices.filter(inv => (inv as Record<string, unknown>).paymentMethod === "crypto").length} Crypto
                 </Badge>
               </div>
             </div>

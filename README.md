@@ -8,8 +8,8 @@ Create professional invoices that accept both crypto and mobile money payments w
 
 Zyra is a comprehensive invoice management platform that supports multiple payment methods:
 
-- **Crypto Payments**: Accept payments in various cryptocurrencies across multiple chains
-- **Mobile Money**: Accept mobile money payments through Paystack integration
+//////////////////////////- **Crypto Payments**: Accept XLM and USDC payments directly on Stellar
+- **Mobile Money and Cards**: Accept Paystack mobile money and card payments
 - **Invoice Management**: Track all payments in a unified dashboard
 - **QR Code Generation**: Generate shareable QR codes for instant payments
 - **Real-time Tracking**: Monitor payment status and invoice history
@@ -18,22 +18,22 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
 
 ### For Crypto Payments:
 1. Connect your wallet
-2. Create an invoice with amount and token selection
+2. Create an invoice with amount and Stellar asset selection (XLM or USDC)
 3. Share the generated QR code or payment link
 4. Client scans and pays through their wallet
 5. Track payment status in your dashboard
 
 ### For Mobile Money Payments:
 1. Create an invoice with customer details and amount
-2. Customer receives payment link via Paystack
-3. Customer completes mobile money payment
+2. Select mobile money or card
+3. Customer completes payment through Paystack
 4. Payment is automatically verified and invoice created
-5. Track all mobile money payments in your dashboard
+5. Track all Paystack payments in your dashboard
 
 ## Features
 
-- **Multi-Chain Support**: Accept payments across different blockchain networks
-- **Mobile Money Integration**: Seamless Paystack integration for mobile money payments
+- **Stellar Payments**: Accept XLM and USDC payments on Stellar
+- **Paystack Integration**: Accept mobile money and card payments
 - **WhatsApp Notifications**: Automatic payment notifications via WhatsApp Business API
 - **Unified Dashboard**: View all invoices (crypto + mobile money) in one place
 - **Real-time Statistics**: Track total invoices, paid amounts, and pending payments

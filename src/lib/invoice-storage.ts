@@ -6,7 +6,7 @@ export interface MobileMoneyInvoice {
   description: string;
   amount: string;
   currency: string;
-  paymentMethod: 'mobile_money';
+  paymentMethod: 'mobile_money' | 'card';
   reference: string;
   customer: {
     id?: number;
@@ -69,7 +69,7 @@ export async function getAllInvoices(): Promise<Invoice[]> {
 export async function saveInvoice(invoice: Omit<Invoice, 'id' | 'createdAt'>): Promise<Invoice> {
   try {
     const db = getFirestoreInstance();
-    const prefix = invoice.paymentMethod === 'crypto' ? 'crypto' : 'mobile_money';
+    const prefix = invoice.paymentMethod;
     const id = `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const createdAt = new Date().toISOString();
     

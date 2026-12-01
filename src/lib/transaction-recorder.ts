@@ -10,7 +10,7 @@ export interface TransactionRecordData {
   amount: bigint;
   token: string;
   referenceHash: string;
-  paymentMethod: "mobile_money" | "crypto";
+  paymentMethod: "mobile_money" | "card" | "crypto";
   paymentReference: string;
   customerName: string;
   description?: string;

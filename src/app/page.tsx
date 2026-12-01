@@ -80,7 +80,7 @@ interface MobileMoneyInvoice {
   description: string;
   amount: string;
   currency: string;
-  paymentMethod: 'mobile_money';
+  paymentMethod: 'mobile_money' | 'card';
   reference: string;
   customer: {
     id?: number;
@@ -323,7 +323,7 @@ export default function Home() {
       const timestamp = new Date(createdAt).getTime();
       if (!Number.isFinite(timestamp)) return;
 
-      const isCompleted = invoice.status === 'Paid' || invoice.paymentMethod === 'mobile_money';
+      const isCompleted = invoice.status === 'Paid' || invoice.paymentMethod !== 'crypto';
       if (!isCompleted) return;
 
       const amount = (() => {
@@ -373,7 +373,7 @@ export default function Home() {
       profit: number;
       items: Array<{ id: string; name: string; quantity: number; revenue: number; cost: number; profit: number }>;
     }>>((acc, invoice) => {
-      const isCompleted = invoice.status === 'Paid' || invoice.paymentMethod === 'mobile_money';
+      const isCompleted = invoice.status === 'Paid' || invoice.paymentMethod !== 'crypto';
       if (!isCompleted) return acc;
 
       const selectedItems = (invoice as { metadata?: { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata?.selectedItems;
@@ -503,7 +503,8 @@ export default function Home() {
     setDeletingInvoiceId(invoice.id);
 
     try {
-      const response = await fetch(`/api/invoice/${invoice.id}?type=${invoice.paymentMethod === "mobile_money" ? "mobile_money" : "crypto"}${slug ? `&companySlug=${encodeURIComponent(slug)}` : ""}`, {
+      const isPaystackInvoice = invoice.paymentMethod !== "crypto";
+      const response = await fetch(`/api/invoice/${invoice.id}?type=${isPaystackInvoice ? "mobile_money" : "crypto"}${slug ? `&companySlug=${encodeURIComponent(slug)}` : ""}`, {
         method: "DELETE",
       });
       const data = await response.json();
@@ -516,7 +517,7 @@ export default function Home() {
         closeInvoiceDetails();
       }
 
-      if (invoice.paymentMethod === "mobile_money") {
+      if (isPaystackInvoice) {
         setMobileMoneyInvoices((prev) => prev.filter((item) => item.id !== invoice.id));
       } else {
         setPaymentLinks((prev) => prev.filter((link) => link.id !== invoice.id));
@@ -1521,7 +1522,7 @@ export default function Home() {
                               onClick={() => {
                                 if (salesDashboardMode) {
                                   openInvoiceDetails(invoice);
-                                } else if (invoice.paymentMethod === "mobile_money") {
+                                } else if (invoice.paymentMethod !== "crypto") {
                                   window.open(`/invoice/${invoice.id}`, '_blank');
                                 } else {
                                   window.open(`/${invoice.id}`, '_blank');
@@ -1530,13 +1531,13 @@ export default function Home() {
                             >
                               <TableCell className="font-medium py-3 md:py-4 text-xs md:text-sm">
                                 <div className="truncate">
-                                  {invoice.paymentMethod === "mobile_money" 
+                                  {invoice.paymentMethod !== "crypto"
                                     ? invoice.metadata?.customer_name || invoice.title
                                     : invoice.title
                                   }
                                 </div>
                                 <div className="md:hidden text-xs text-muted-foreground mt-1">
-                                  {invoice.paymentMethod === "mobile_money" 
+                                  {invoice.paymentMethod !== "crypto"
                                     ? `${invoice.metadata?.original_amount} ${invoice.metadata?.original_currency}`
                                     : (invoice.priceUsd 
                                       ? formatUsdAmount(invoice.amount, invoice.destinationToken?.decimals, invoice.priceUsd) ||
@@ -1547,7 +1548,7 @@ export default function Home() {
                                 </div>
                               </TableCell>
                               <TableCell className="py-3 md:py-4 text-xs md:text-sm hidden sm:table-cell font-mono font-medium">
-                                {invoice.paymentMethod === "mobile_money" 
+                                {invoice.paymentMethod !== "crypto"
                                   ? `${invoice.metadata?.original_amount} ${invoice.metadata?.original_currency}`
                                   : (invoice.priceUsd 
                                     ? formatUsdAmount(invoice.amount, invoice.destinationToken?.decimals, invoice.priceUsd) ||
@@ -1558,8 +1559,8 @@ export default function Home() {
                               </TableCell>
                               <TableCell className="py-3 md:py-4 hidden md:table-cell">
                                 <Badge variant="outline" className="text-xs whitespace-nowrap">
-                                  {invoice.paymentMethod === "mobile_money" 
-                                    ? "Mobile Money"
+                                  {invoice.paymentMethod !== "crypto"
+                                    ? invoice.paymentMethod === "card" ? "Card" : "Mobile Money"
                                     : `Crypto`
                                   }
                                 </Badge>
@@ -1585,7 +1586,7 @@ export default function Home() {
                                       e.stopPropagation();
                                       if (salesDashboardMode) {
                                         openInvoiceDetails(invoice);
-                                      } else if (invoice.paymentMethod === "mobile_money") {
+                                      } else if (invoice.paymentMethod !== "crypto") {
                                         window.open(`/invoice/${invoice.id}`, '_blank');
                                       } else {
                                         window.open(`/${invoice.id}`, '_blank');
@@ -1655,7 +1656,7 @@ export default function Home() {
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Amount</p>
                   <p className="mt-1 font-semibold">{formatCurrency(getInvoiceAmount(selectedInvoice))}</p>
                   <p className="text-sm text-muted-foreground">
-                    {selectedInvoice.paymentMethod === "mobile_money"
+                    {selectedInvoice.paymentMethod !== "crypto"
                       ? `${selectedInvoice.metadata?.original_amount ?? 0} ${selectedInvoice.metadata?.original_currency || "GHS"}`
                       : `${selectedInvoice.amount} ${selectedInvoice.destinationToken?.symbol || "token"}`}
                   </p>
@@ -1665,7 +1666,13 @@ export default function Home() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-border/50 p-3">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Method</p>
-                  <p className="mt-1 font-medium">{selectedInvoice.paymentMethod === "mobile_money" ? "Mobile Money" : "Crypto"}</p>
+                  <p className="mt-1 font-medium">
+                    {selectedInvoice.paymentMethod === "card"
+                      ? "Card"
+                      : selectedInvoice.paymentMethod === "mobile_money"
+                        ? "Mobile Money"
+                        : "Crypto"}
+                  </p>
                 </div>
                 <div className="rounded-lg border border-border/50 p-3">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Status</p>

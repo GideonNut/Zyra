@@ -71,7 +71,7 @@ export function filterInvoices(invoices: Invoice[], filters: FilterState): Invoi
 
     // Payment method filter
     if (filters.paymentMethod.length > 0) {
-      const paymentMethod = invoice.paymentMethod === "mobile_money" ? "mobile_money" : "crypto";
+      const paymentMethod = invoice.paymentMethod === "crypto" ? "crypto" : "mobile_money";
       if (!filters.paymentMethod.includes(paymentMethod)) {
         return false;
       }
@@ -123,7 +123,7 @@ export function filterInvoices(invoices: Invoice[], filters: FilterState): Invoi
 }
 
 export function getInvoiceStatus(invoice: Invoice): string {
-  if (invoice.paymentMethod === "mobile_money") {
+  if (invoice.paymentMethod !== "crypto") {
     return "paid"; // Mobile money invoices are always paid when they appear
   } else {
     // For crypto payments, we'd need to check payment status
@@ -133,7 +133,7 @@ export function getInvoiceStatus(invoice: Invoice): string {
 }
 
 export function getInvoiceAmount(invoice: Invoice): number {
-  if (invoice.paymentMethod === "mobile_money") {
+  if (invoice.paymentMethod !== "crypto") {
     return invoice.metadata?.original_amount || 0;
   } else {
     // For crypto payments, convert from wei/smallest unit
@@ -143,7 +143,7 @@ export function getInvoiceAmount(invoice: Invoice): number {
 }
 
 export function getInvoiceCurrency(invoice: Invoice): string {
-  if (invoice.paymentMethod === "mobile_money") {
+  if (invoice.paymentMethod !== "crypto") {
     return invoice.metadata?.original_currency || "GHS";
   } else {
     return invoice.destinationToken?.symbol || "Unknown";
@@ -151,7 +151,7 @@ export function getInvoiceCurrency(invoice: Invoice): string {
 }
 
 export function getInvoiceCustomerName(invoice: Invoice): string {
-  if (invoice.paymentMethod === "mobile_money") {
+  if (invoice.paymentMethod !== "crypto") {
     return invoice.metadata?.customer_name || "Unknown Customer";
   } else {
     return invoice.title || "Unknown Customer";

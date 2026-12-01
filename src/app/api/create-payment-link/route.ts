@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { saveCompanyCryptoInvoice } from "@/lib/crypto-invoice-storage";
 import { savePaymentLinkMeta, saveStellarPaymentLink } from "@/lib/payment-link-storage";
 import { getBrandBySlug } from "@/lib/brand-storage";
-import { hasCryptoPaymentConfiguration } from "@/lib/payment-methods";
+import {
+  getStellarReceiver,
+  hasCryptoPaymentConfiguration,
+} from "@/lib/payment-methods";
 import {
   buildSep7PayUri,
   destinationTokenFromAsset,
@@ -52,13 +55,14 @@ export async function POST(request: NextRequest) {
     if (companySlug) {
       const brand = await getBrandBySlug(companySlug);
       const cryptoEnabled = hasCryptoPaymentConfiguration(brand?.payment);
-      if (!cryptoEnabled) {
+      const configuredReceiver = getStellarReceiver(brand?.payment);
+      if (!cryptoEnabled || !configuredReceiver) {
         return NextResponse.json(
           { error: "Crypto payments are not enabled for this company" },
           { status: 403 }
         );
       }
-      if (brand?.payment?.receiver && brand.payment.receiver !== intent.receiver) {
+      if (configuredReceiver !== intent.receiver) {
         return NextResponse.json(
           { error: "Receiver does not match this company's Stellar address" },
           { status: 403 }

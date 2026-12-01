@@ -18,6 +18,8 @@ import { useState, useEffect } from "react";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
 import { StellarAssetCode, toStroops } from "@/lib/stellar";
 import {
+  getPaystackPublicKey,
+  getStellarReceiver,
   hasCryptoPaymentConfiguration,
   hasMobileMoneyPaymentConfiguration,
 } from "@/lib/payment-methods";
@@ -32,6 +34,7 @@ declare global {
         amount: number;
         currency: string;
         ref: string;
+        channels?: Array<"mobile_money" | "card">;
         callback: () => void;
         onClose: () => void;
       }) => {
@@ -48,7 +51,8 @@ const formSchema = z.object({
     message: "Amount must be a valid number",
   }),
   currency: z.enum(["GHS", "USD", "CRYPTO"]).default("GHS"),
-  paymentMethod: z.enum(["mobile_money", "crypto", "cash"]).default("mobile_money"),
+  paymentMethod: z.enum(["mobile_money", "card", "crypto", "cash"]).default("mobile_money"),
+  email: z.string().email("Enter a valid email address").or(z.literal("")).optional(),
   skipPayment: z.boolean().optional().default(false),
   description: z.string().optional(),
   selectedItems: z.array(z.object({
@@ -58,6 +62,14 @@ const formSchema = z.object({
     costPrice: z.number().optional(),
     quantity: z.number().min(0),
   })).default([]),
+}).superRefine((values, context) => {
+  if (values.paymentMethod === "card" && !values.email) {
+    context.addIssue({
+      code: "custom",
+      path: ["email"],
+      message: "Email is required for card payments",
+    });
+  }
 });
 
 function paymentMethodsForBrand(brand: Brand | undefined) {
@@ -89,7 +101,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<StellarAssetCode>("USDC");
-  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "crypto" | "cash">("mobile_money");
+  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "crypto" | "cash">("mobile_money");
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({});
   
   const form = useForm<FormValues>({
@@ -101,6 +113,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       amount: "",
       currency: "GHS",
       paymentMethod: "mobile_money",
+      email: "",
       skipPayment: false,
       description: "",
       selectedItems: [],
@@ -128,8 +141,9 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
-    const available: Array<"mobile_money" | "crypto" | "cash"> = [];
+    const available: Array<"mobile_money" | "card" | "crypto" | "cash"> = [];
     if (mobileMoneyAvailable) available.push("mobile_money");
+    if (mobileMoneyAvailable) available.push("card");
     if (cryptoAvailable) available.push("crypto");
     if (cashAvailable) available.push("cash");
     if (available.length === 0) return;
@@ -139,6 +153,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       setPaymentMethod(next);
     }
   }, [mobileMoneyAvailable, cryptoAvailable, cashAvailable, form]);
+
+  useEffect(() => {
+    if (paymentMethod !== "crypto" && form.getValues("currency") === "CRYPTO") {
+      form.setValue("currency", "GHS");
+    }
+  }, [paymentMethod, form]);
 
   // Calculate total from selected items when inventory is enabled
   const watchSelectedItems = form.watch("selectedItems");
@@ -226,7 +246,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         }
       }
       if (values.paymentMethod === "crypto") {
-        const receiver = brand?.payment?.receiver;
+        const receiver = getStellarReceiver(brand?.payment);
         if (!receiver) {
           alert("This company has no Stellar receiving address configured");
           setIsCreating(false);
@@ -290,6 +310,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       } else {
         const shouldSkipPayment = Boolean(brand?.payment?.skipPayments) && values.paymentMethod === "mobile_money";
         const isCash = values.paymentMethod === "cash";
+        const isCard = values.paymentMethod === "card";
         const response = await fetch('/api/paystack/initialize', {
           method: 'POST',
           headers: {
@@ -303,10 +324,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             description: values.description,
             email: isCash
               ? `${values.customerName.replace(/\s+/g, '.').toLowerCase()}@cash.local`
-              : `${values.phoneNumber}@mobilemoney.gh`,
+              : isCard
+                ? values.email
+                : `${values.phoneNumber}@mobilemoney.gh`,
             companySlug: slug,
             skipPayment: shouldSkipPayment,
-            paymentMethod: isCash ? 'cash' : 'mobile_money',
+            paymentMethod: values.paymentMethod,
             selectedItems: values.selectedItems.map((item) => ({
               id: item.id,
               name: item.name,
@@ -350,11 +373,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         } else if (!isCash) {
           if (typeof window !== 'undefined' && window.PaystackPop) {
             const paystack = window.PaystackPop.setup({
-              key: (brand?.payment?.paystackPublicKey || process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || ''),
+              key: getPaystackPublicKey(brand?.payment) || '',
               email: data.email,
               amount: data.amount,
               currency: data.currency,
               ref: data.reference,
+              channels: isCard ? ["card"] : ["mobile_money"],
               callback: function() {
                 // Verify payment
                 verifyPayment(data.reference);
@@ -364,6 +388,10 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               }
             });
             paystack.openIframe();
+          } else if (data.authorization_url) {
+            window.location.assign(data.authorization_url);
+          } else {
+            throw new Error('Paystack checkout is unavailable');
           }
         }
       }
@@ -424,7 +452,6 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               )}
             />
 
-            {(mobileMoneyAvailable || cryptoAvailable || cashAvailable) ? (
             <FormField
               control={form.control}
               name="paymentMethod"
@@ -433,44 +460,57 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                   <FormLabel>Payment Method</FormLabel>
                   <FormControl>
                     <div className="flex flex-wrap gap-2">
-                      {mobileMoneyAvailable && (
-                      <Button
-                        type="button"
-                        variant={field.value === "mobile_money" ? "default" : "outline"}
-                        onClick={() => {
-                          field.onChange("mobile_money");
-                          setPaymentMethod("mobile_money");
-                        }}
-                        className="flex-1 min-w-[7rem]"
-                      >
-                        Mobile Money
-                      </Button>
-                      )}
-                      {cryptoAvailable && (
                       <Button
                         type="button"
                         variant={field.value === "crypto" ? "default" : "outline"}
+                        disabled={!cryptoAvailable}
                         onClick={() => {
                           field.onChange("crypto");
                           setPaymentMethod("crypto");
                         }}
                         className="flex-1 min-w-[7rem]"
+                        title={!cryptoAvailable ? "Configure a Stellar receiver for this brand or set the platform default" : undefined}
                       >
                         Crypto
                       </Button>
-                      )}
-                      {cashAvailable && (
                       <Button
                         type="button"
-                        variant={field.value === "cash" ? "default" : "outline"}
+                        variant={field.value === "mobile_money" ? "default" : "outline"}
+                        disabled={!mobileMoneyAvailable}
                         onClick={() => {
-                          field.onChange("cash");
-                          setPaymentMethod("cash");
+                          field.onChange("mobile_money");
+                          setPaymentMethod("mobile_money");
                         }}
                         className="flex-1 min-w-[7rem]"
+                        title={!mobileMoneyAvailable ? "Configure a Paystack key for this brand or set the platform default" : undefined}
                       >
-                        Cash
+                        MoMo
                       </Button>
+                      <Button
+                        type="button"
+                        variant={field.value === "card" ? "default" : "outline"}
+                        disabled={!mobileMoneyAvailable}
+                        onClick={() => {
+                          field.onChange("card");
+                          setPaymentMethod("card");
+                        }}
+                        className="flex-1 min-w-[7rem]"
+                        title={!mobileMoneyAvailable ? "Configure a Paystack key for this brand or set the platform default" : undefined}
+                      >
+                        Card
+                      </Button>
+                      {cashAvailable && (
+                        <Button
+                          type="button"
+                          variant={field.value === "cash" ? "default" : "outline"}
+                          onClick={() => {
+                            field.onChange("cash");
+                            setPaymentMethod("cash");
+                          }}
+                          className="flex-1 min-w-[7rem]"
+                        >
+                          Cash
+                        </Button>
                       )}
                     </div>
                   </FormControl>
@@ -478,9 +518,9 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 </FormItem>
               )}
             />
-            ) : (
+            {(!mobileMoneyAvailable && !cryptoAvailable && !cashAvailable) && (
               <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                No payment methods are enabled for this company. Turn them on in company settings.
+                Add a Stellar receiver or Paystack public key in brand payment settings, or configure the platform-wide default.
               </p>
             )}
 
@@ -493,6 +533,22 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                     <FormLabel>Phone Number</FormLabel>
                     <FormControl>
                       <Input placeholder="+233XXXXXXXXX" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {paymentMethod === "card" && mobileMoneyAvailable && (
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email</FormLabel>
+                    <FormControl>
+                      <Input type="email" placeholder="customer@example.com" autoComplete="email" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -825,12 +881,16 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       ? "Recording..."
                       : paymentMethod === "mobile_money"
                         ? "Processing..."
+                        : paymentMethod === "card"
+                          ? "Processing..."
                         : "Creating..."}
                 </>
               ) : paymentMethod === "cash" ? (
                 "Record Cash Sale"
               ) : paymentMethod === "mobile_money" ? (
                 brand?.payment?.skipPayments ? "Record Sale" : "Process Payment"
+              ) : paymentMethod === "card" ? (
+                "Pay by Card"
               ) : (
                 "Create Invoice"
               )}

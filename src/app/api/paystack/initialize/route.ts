@@ -9,7 +9,9 @@ export async function POST(request: NextRequest) {
     const { customerName, phoneNumber, amount, currency, description, email, companySlug, skipPayment, paymentMethod, selectedItems } = body;
 
     const isCashSale = paymentMethod === 'cash';
-    const isManualMobileSale = !!skipPayment && !isCashSale;
+    const isManualMobileSale = !!skipPayment && paymentMethod === 'mobile_money';
+    const isCardPayment = paymentMethod === 'card';
+    const isMobileMoneyPayment = paymentMethod === 'mobile_money';
 
     // Validate required fields
     if (!customerName || !amount || !currency) {
@@ -78,12 +80,12 @@ export async function POST(request: NextRequest) {
     // Convert amount to kobo (Paystack uses kobo for GHS and cents for USD)
     const amountInKobo = Math.round(parseFloat(amount) * (currency === 'GHS' ? 100 : 100));
 
-    if (companySlug) {
-      const brand = await getBrandBySlug(companySlug);
+    if (isCardPayment || isMobileMoneyPayment) {
+      const brand = companySlug ? await getBrandBySlug(companySlug) : null;
       const mobileMoneyEnabled = hasMobileMoneyPaymentConfiguration(brand?.payment);
       if (!mobileMoneyEnabled) {
         return NextResponse.json(
-          { error: 'Mobile money is not enabled for this company' },
+          { error: 'Paystack payments are not configured for this company' },
           { status: 403 }
         );
       }
@@ -109,8 +111,10 @@ export async function POST(request: NextRequest) {
           phone_number: phoneNumber,
           description: description,
           company_slug: companySlug || null,
+          payment_method: paymentMethod,
           selectedItems: Array.isArray(selectedItems) ? selectedItems : [],
         },
+        channels: isCardPayment ? ['card'] : ['mobile_money'],
         callback_url: `${process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'}/payment/callback`,
       }),
     });

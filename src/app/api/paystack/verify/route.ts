@@ -41,6 +41,11 @@ export async function POST(request: NextRequest) {
 
     // Check if payment was successful
     if (data.data.status === 'success') {
+      const verifiedPaymentMethod: 'card' | 'mobile_money' =
+        data.data.metadata?.payment_method === 'card' || data.data.channel === 'card'
+          ? 'card'
+          : 'mobile_money';
+
       // Record transaction on Stellar
       try {
         const amount = BigInt(data.data.amount.toString());
@@ -70,7 +75,7 @@ export async function POST(request: NextRequest) {
           amount: amount,
           token: data.data.currency || "GHS",
           referenceHash: referenceHash,
-          paymentMethod: 'mobile_money',
+          paymentMethod: verifiedPaymentMethod,
           paymentReference: data.data.reference,
           customerName: data.data.metadata?.customer_name || 'Customer',
           description: data.data.metadata?.description,
@@ -93,7 +98,7 @@ export async function POST(request: NextRequest) {
           description: data.data.metadata?.description || `Payment via mobile money - ${data.data.reference}`,
           amount: data.data.amount.toString(),
           currency: data.data.currency,
-          paymentMethod: 'mobile_money' as const,
+          paymentMethod: verifiedPaymentMethod,
           reference: data.data.reference,
           customer: data.data.customer,
           paid_at: data.data.paid_at,

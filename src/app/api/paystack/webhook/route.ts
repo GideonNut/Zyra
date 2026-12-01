@@ -19,6 +19,10 @@ export async function POST(request: NextRequest) {
     // Handle successful payment events
     if (event.event === 'charge.success') {
       const data = event.data;
+      const paymentMethod: 'card' | 'mobile_money' =
+        data.metadata?.payment_method === 'card' || data.channel === 'card'
+          ? 'card'
+          : 'mobile_money';
       
       // Create invoice for successful mobile money payment
       const invoiceData = {
@@ -26,7 +30,7 @@ export async function POST(request: NextRequest) {
         description: data.metadata?.description || `Payment via mobile money - ${data.reference}`,
         amount: data.amount.toString(),
         currency: data.currency,
-        paymentMethod: 'mobile_money' as const,
+        paymentMethod,
         reference: data.reference,
         customer: data.customer,
         paid_at: data.paid_at,

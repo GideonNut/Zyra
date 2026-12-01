@@ -13,15 +13,42 @@ function PaymentCallbackContent() {
 
   useEffect(() => {
     const reference = searchParams.get('reference');
-    const status = searchParams.get('status');
-
-    if (status === 'success' && reference) {
-      setStatus('success');
-      setMessage('Payment successful! Your transaction has been completed.');
-    } else {
+    if (!reference) {
       setStatus('error');
-      setMessage('Payment failed or was cancelled. Please try again.');
+      setMessage('Payment reference was not returned. Please try again.');
+      return;
     }
+
+    let cancelled = false;
+    async function verifyPayment() {
+      try {
+        const response = await fetch('/api/paystack/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reference }),
+        });
+
+        if (!response.ok) {
+          throw new Error('Payment could not be verified');
+        }
+
+        if (!cancelled) {
+          setStatus('success');
+          setMessage('Payment successful! Your transaction has been completed.');
+        }
+      } catch (error) {
+        console.error('Failed to verify Paystack callback:', error);
+        if (!cancelled) {
+          setStatus('error');
+          setMessage('Payment failed or could not be verified. Please try again.');
+        }
+      }
+    }
+
+    void verifyPayment();
+    return () => {
+      cancelled = true;
+    };
   }, [searchParams]);
 
   return (
