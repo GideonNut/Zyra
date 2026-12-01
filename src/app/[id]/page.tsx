@@ -6,9 +6,8 @@ import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Mail, Phone, Check } from "lucide-react";
-import { Bridge } from "thirdweb";
-import { client } from "@/lib/constants";
 import { Spinner } from "@/components/ui/spinner";
+import { STELLAR_DECIMALS, explorerAccountUrl, explorerTxUrl } from "@/lib/stellar";
 
 interface InvoiceBreakdown {
   baseAmountWei: string;
@@ -21,8 +20,13 @@ interface PaymentLinkDetails {
   title: string;
   description?: string;
   link: string;
+  stellarPayUri?: string;
   receiver: string;
   amount: string;
+  memo?: string;
+  asset?: string;
+  status?: "paid" | "unpaid";
+  stellarTxHash?: string;
   destinationToken: {
     chainId: number;
     address: string;
@@ -32,7 +36,6 @@ interface PaymentLinkDetails {
     priceUsd?: number;
   };
   createdAt: string;
-  /** Line items when the on-chain amount includes a Zyra processing fee (single payment). */
   invoiceBreakdown?: InvoiceBreakdown;
 }
 
@@ -46,6 +49,8 @@ export default function InvoicePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tokenPrice, setTokenPrice] = useState<number | undefined>(undefined);
+  const [paid, setPaid] = useState(false);
+  const [stellarTxHash, setStellarTxHash] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchPaymentLink = async () => {
@@ -62,25 +67,31 @@ export default function InvoicePage() {
 
         const data = await response.json();
         setPaymentLink(data.data);
+        if (data.data?.status === "paid") {
+          setPaid(true);
+          setStellarTxHash(data.data.stellarTxHash || null);
+        }
 
-        if (data.data?.destinationToken) {
+        const symbol = data.data?.destinationToken?.symbol;
+        if (symbol === "USDC") {
+          setTokenPrice(1);
+        } else if (symbol === "XLM") {
           try {
-            const tokens = await Bridge.tokens({
-              client,
-              chainId: data.data.destinationToken.chainId,
-              tokenAddress: data.data.destinationToken.address,
-              limit: 1,
-            });
-            if (tokens.length > 0 && tokens[0].prices.USD) {
-              setTokenPrice(tokens[0].prices.USD);
+            const priceRes = await fetch(
+              "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd"
+            );
+            if (priceRes.ok) {
+              const priceJson = await priceRes.json();
+              if (priceJson?.stellar?.usd) setTokenPrice(priceJson.stellar.usd);
             }
           } catch (err) {
-            console.warn(`Failed to fetch price for token ${data.data.destinationToken.address}:`, err);
+            console.warn("Failed to fetch XLM price:", err);
           }
         }
 
-        if (data.data?.link) {
-          const qrDataUrl = await QRCode.toDataURL(data.data.link, {
+        const qrSource = data.data?.stellarPayUri || data.data?.link;
+        if (qrSource) {
+          const qrDataUrl = await QRCode.toDataURL(qrSource, {
             width: 180,
             margin: 0,
             color: {
@@ -103,12 +114,42 @@ export default function InvoicePage() {
     }
   }, [id]);
 
-  const formatAmount = (amount: string, decimals: number = 18) => {
+  useEffect(() => {
+    if (!id || paid) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/stellar/verify-payment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.paid) {
+          setPaid(true);
+          setStellarTxHash(data.stellarTxHash || null);
+        }
+      } catch (err) {
+        console.warn("Stellar payment poll failed:", err);
+      }
+    };
+
+    void poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [id, paid]);
+
+  const formatAmount = (amount: string, decimals: number = STELLAR_DECIMALS) => {
     const num = Number(amount) / Math.pow(10, decimals);
     return parseFloat(num.toFixed(6)).toString();
   };
 
-  const formatUsdAmount = (amount: string, decimals: number = 18, priceUsd?: number) => {
+  const formatUsdAmount = (amount: string, decimals: number = STELLAR_DECIMALS, priceUsd?: number) => {
     if (!priceUsd) return null;
     const tokenAmount = Number(amount) / Math.pow(10, decimals);
     const usdAmount = tokenAmount * priceUsd;
@@ -341,12 +382,10 @@ export default function InvoicePage() {
                   </div>
                   <div className="text-center">
                     <a
-                      href={paymentLink.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={paymentLink.stellarPayUri || paymentLink.link}
                       className="text-primary hover:text-primary/80 text-sm font-medium underline underline-offset-2"
                     >
-                      Pay Now
+                      Pay with Stellar wallet
                     </a>
                   </div>
                 </div>
@@ -357,7 +396,56 @@ export default function InvoicePage() {
                   Total Amount
                 </h3>
                 <p className="text-3xl font-bold text-foreground mb-2">{totalDisplay}</p>
-                <div className="w-16 h-1 bg-primary mx-auto rounded-full"></div>
+                <p className="text-xs text-muted-foreground">
+                  {formatAmount(paymentLink.amount, dec)} {sym} on Stellar
+                </p>
+                <div className="w-16 h-1 bg-primary mx-auto rounded-full mt-2"></div>
+              </div>
+
+              {paid ? (
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-center space-y-2">
+                  <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                    Payment received on Stellar
+                  </p>
+                  {stellarTxHash && (
+                    <a
+                      href={explorerTxUrl(stellarTxHash)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-primary underline"
+                    >
+                      View transaction
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <p className="text-center text-xs text-muted-foreground">
+                  Waiting for a Stellar payment with memo <span className="font-mono">{paymentLink.memo}</span>
+                </p>
+              )}
+
+              <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Network</span>
+                  <span className="font-medium">Stellar</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Destination</span>
+                  <a
+                    href={explorerAccountUrl(paymentLink.receiver)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-mono text-xs truncate max-w-[60%] text-primary"
+                  >
+                    {paymentLink.receiver}
+                  </a>
+                </div>
+                {paymentLink.memo && (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Memo</span>
+                    <span className="font-mono text-xs">{paymentLink.memo}</span>
+                  </div>
+                )}
               </div>
 
               {paymentLink.description && (

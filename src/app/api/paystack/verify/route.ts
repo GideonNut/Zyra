@@ -4,7 +4,8 @@ import { saveCompanyInvoice } from '@/lib/company-invoice-storage';
 import { whatsappService } from '@/lib/whatsapp-service';
 import { getWhatsAppConfig } from '@/lib/whatsapp-config';
 import { getBrandBySlug } from '@/lib/brand-storage';
-import { generateReferenceHash, recordTransactionToRegistry } from '@/lib/transaction-recorder';
+import { generateReferenceHash } from "@/lib/transaction-hashes";
+import { recordTransactionToRegistry } from "@/lib/transaction-recorder";
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     // Check if payment was successful
     if (data.data.status === 'success') {
-      // Record transaction to TransactionRegistry on Lisk mainnet
+      // Record transaction on Stellar
       try {
         const amount = BigInt(data.data.amount.toString());
         const referenceHash = generateReferenceHash(
@@ -50,11 +51,24 @@ export async function POST(request: NextRequest) {
           Math.floor(Date.now() / 1000)
         );
 
+        const companySlug: string | undefined = data.data.metadata?.company_slug || undefined;
+        let merchant = process.env.NEXT_PUBLIC_STELLAR_RECEIVER || "STELLAR_MOBILE_MONEY";
+        if (companySlug) {
+          try {
+            const brand = await getBrandBySlug(companySlug);
+            if (brand?.payment?.receiver) {
+              merchant = brand.payment.receiver;
+            }
+          } catch {
+            // keep fallback merchant
+          }
+        }
+
         const registryRecord = await recordTransactionToRegistry({
-          merchant: process.env.NEXT_PUBLIC_RECEIVER_ADDRESS || '0x0000000000000000000000000000000000000000',
-          payer: data.data.customer?.customer_code || '0x0000000000000000000000000000000000000000',
+          merchant,
+          payer: data.data.customer?.customer_code || "unknown",
           amount: amount,
-          token: '0x0000000000000000000000000000000000000000', // LSK native token or USDT
+          token: data.data.currency || "GHS",
           referenceHash: referenceHash,
           paymentMethod: 'mobile_money',
           paymentReference: data.data.reference,

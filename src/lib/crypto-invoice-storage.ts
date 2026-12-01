@@ -9,6 +9,7 @@ export interface CryptoInvoice {
   receiver: string;
   destinationToken: {
     chainId: number;
+    network?: "stellar";
     address: string;
     decimals: number;
     symbol: string;

@@ -5,8 +5,7 @@ import { DisconnectButton } from "@/components/disconnect-button";
 import { PaymentForm } from "@/components/payment-form";
 import { useActiveAccount } from "thirdweb/react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { Bridge } from "thirdweb";
-import { client } from "@/lib/constants";
+import { STELLAR_DECIMALS } from "@/lib/stellar";
 import {
   Table,
   TableBody,
@@ -64,6 +63,7 @@ interface PaymentLink {
   };
   createdAt: string;
   priceUsd?: number;
+  status?: "paid" | "unpaid";
 }
 
 interface Payment {
@@ -180,52 +180,48 @@ export default function Home() {
       setPayments([]);
       setMobileMoneyInvoices([]);
 
-      // Fetch payment links for this address, scoped to company when on a company dashboard
+      const stellarReceiver = brand?.payment?.receiver;
       const linksUrl = slug
-        ? `/api/payment-links?receiver=${account!.address}&companySlug=${encodeURIComponent(slug)}`
-        : `/api/payment-links?receiver=${account!.address}`;
-      const linksResponse = await fetch(linksUrl, { cache: 'no-store' });
-      const linksData = await linksResponse.json();
+        ? `/api/payment-links?companySlug=${encodeURIComponent(slug)}`
+        : stellarReceiver
+          ? `/api/payment-links?receiver=${encodeURIComponent(stellarReceiver)}`
+          : null;
+      const paymentsUrl = slug
+        ? `/api/payments?companySlug=${encodeURIComponent(slug)}`
+        : stellarReceiver
+          ? `/api/payments?receiver=${encodeURIComponent(stellarReceiver)}`
+          : "/api/payments";
 
-      // Fetch all payments
-      const paymentsResponse = await fetch('/api/payments', { cache: 'no-store' });
+      const linksData = linksUrl
+        ? await (await fetch(linksUrl, { cache: "no-store" })).json()
+        : { data: [] };
+
+      const paymentsResponse = await fetch(paymentsUrl, { cache: "no-store" });
       const paymentsData = await paymentsResponse.json();
 
-
-      // Get unique tokens to fetch prices for
       const links = Array.isArray(linksData.data) ? linksData.data : [];
-      const uniqueTokens = links.reduce((acc: Array<{chainId: number, address: string}>, link: PaymentLink) => {
-        const token = link.destinationToken;
-        const exists = acc.find(t => t.chainId === token.chainId && t.address === token.address);
-        if (!exists) {
-          acc.push({ chainId: token.chainId, address: token.address });
-        }
-        return acc;
-      }, []);
 
-      // Fetch token prices
-      const tokenPrices: { [key: string]: number } = {};
-      for (const token of uniqueTokens) {
-        try {
-          const tokens = await Bridge.tokens({
-            client,
-            chainId: token.chainId,
-            tokenAddress: token.address,
-            limit: 1,
-          });
-          if (tokens.length > 0 && tokens[0].prices.USD) {
-            const key = `${token.chainId}-${token.address}`;
-            tokenPrices[key] = tokens[0].prices.USD;
-          }
-        } catch (error) {
-          console.warn(`Failed to fetch price for token ${token.address} on chain ${token.chainId}:`, error);
+      let xlmUsd: number | undefined;
+      try {
+        const priceRes = await fetch(
+          "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd"
+        );
+        if (priceRes.ok) {
+          const priceJson = await priceRes.json();
+          xlmUsd = priceJson?.stellar?.usd;
         }
+      } catch (error) {
+        console.warn("Failed to fetch XLM price:", error);
       }
 
-      // Merge price data into payment links
       const linksWithPrices = links.map((link: PaymentLink) => ({
         ...link,
-        priceUsd: tokenPrices[`${link.destinationToken.chainId}-${link.destinationToken.address}`] || undefined,
+        priceUsd:
+          link.destinationToken?.symbol === "USDC"
+            ? 1
+            : link.destinationToken?.symbol === "XLM"
+              ? xlmUsd
+              : undefined,
       }));
 
       setPaymentLinks(linksWithPrices);
@@ -236,19 +232,21 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [account?.address, slug, fetchMobileMoneyInvoices]);
+  }, [account?.address, slug, brand?.payment?.receiver, fetchMobileMoneyInvoices]);
 
   const getPaymentStatus = useCallback((linkId: string) => {
+    const link = paymentLinks.find((p) => p.id === linkId);
+    if (link?.status === "paid") return "Paid";
     const payment = payments.find(p => p.paymentLinkId === linkId);
     return payment ? 'Paid' : 'Unpaid';
-  }, [payments]);
+  }, [payments, paymentLinks]);
 
-  const formatAmount = (amount: string, decimals: number = 18) => {
+  const formatAmount = (amount: string, decimals: number = STELLAR_DECIMALS) => {
     const num = Number(amount) / Math.pow(10, decimals);
     return parseFloat(num.toFixed(6)).toString();
   };
 
-  const formatUsdAmount = (amount: string, decimals: number = 18, priceUsd?: number) => {
+  const formatUsdAmount = (amount: string, decimals: number = STELLAR_DECIMALS, priceUsd?: number) => {
     if (!priceUsd) return null;
     const tokenAmount = Number(amount) / Math.pow(10, decimals);
     const usdAmount = tokenAmount * priceUsd;

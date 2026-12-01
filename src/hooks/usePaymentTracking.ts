@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { generateReferenceHash, generateCryptoReferenceHash } from '@/lib/transaction-recorder';
+import { generateReferenceHash, generateCryptoReferenceHash } from "@/lib/transaction-hashes";
 
 export interface PaymentTrackingData {
   paymentReference: string;
@@ -34,9 +34,9 @@ export const usePaymentTracking = () => {
     } else {
       return generateCryptoReferenceHash(
         data.transactionHash || data.paymentReference,
-        data.receiver || '0x0000000000000000000000000000000000000000',
+        data.receiver || "unknown",
         data.amount,
-        data.token || '0x0000000000000000000000000000000000000000',
+        data.token || "XLM",
         Math.floor(Date.now() / 1000)
       );
     }

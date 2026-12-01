@@ -137,7 +137,7 @@ export function getInvoiceAmount(invoice: Invoice): number {
     return invoice.metadata?.original_amount || 0;
   } else {
     // For crypto payments, convert from wei/smallest unit
-    const decimals = invoice.destinationToken?.decimals || 18;
+    const decimals = invoice.destinationToken?.decimals ?? 7;
     return parseFloat(invoice.amount) / Math.pow(10, decimals);
   }
 }

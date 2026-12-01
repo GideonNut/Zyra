@@ -53,26 +53,26 @@ export default function CryptoPaymentsDoc() {
           </section>
 
           <section>
-            <h2 className="text-2xl font-bold mb-3">Supported Cryptocurrencies</h2>
+            <h2 className="text-2xl font-bold mb-3">Supported Assets on Stellar</h2>
             <div className="space-y-4">
               <Card className="bg-muted/20 border-border/50">
                 <CardHeader>
-                  <CardTitle className="text-lg">Bitcoin (BTC)</CardTitle>
+                  <CardTitle className="text-lg">USDC</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-muted-foreground">
-                    The original cryptocurrency. High value, widely recognized, and accepted globally.
+                    Circle USD Coin issued on Stellar. Stable value, fast settlement, and very low fees.
                   </p>
                 </CardContent>
               </Card>
 
               <Card className="bg-muted/20 border-border/50">
                 <CardHeader>
-                  <CardTitle className="text-lg">Ethereum (ETH)</CardTitle>
+                  <CardTitle className="text-lg">XLM (Lumens)</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-muted-foreground">
-                    Smart contract platform. Faster transactions and popular for decentralized applications.
+                    Stellar&apos;s native asset. Useful for global transfers and covering network fees.
                   </p>
                 </CardContent>
               </Card>
@@ -90,11 +90,11 @@ export default function CryptoPaymentsDoc() {
 
               <Card className="bg-muted/20 border-border/50">
                 <CardHeader>
-                  <CardTitle className="text-lg">Other Assets</CardTitle>
+                  <CardTitle className="text-lg">How customers pay</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-muted-foreground">
-                    We also support MATIC (Polygon), BNB, SOL, and AVAX for diverse payment options.
+                    Each invoice includes a Stellar payment URI and memo. Customers scan the QR code with Freighter, Lobstr, or another Stellar wallet and send the exact amount with that memo.
                   </p>
                 </CardContent>
               </Card>
@@ -105,12 +105,11 @@ export default function CryptoPaymentsDoc() {
             <h2 className="text-2xl font-bold mb-3">Setting Up Crypto Payments</h2>
             <div className="space-y-3">
               <ol className="list-decimal list-inside space-y-2 text-muted-foreground">
-                <li>Navigate to your payment settings</li>
-                <li>Enable &quot;Cryptocurrency Payments&quot;</li>
-                <li>Select which cryptocurrencies you&apos;d like to accept</li>
-                <li>Connect your crypto wallet (or use Zyra&apos;s wallet management)</li>
-                <li>Set your preferred settlement currency (crypto or fiat)</li>
-                <li>Save and start receiving payments</li>
+                <li>Open the company admin page</li>
+                <li>Paste your Stellar public key (starts with G)</li>
+                <li>Enable crypto payments</li>
+                <li>Create an invoice and choose USDC or XLM</li>
+                <li>Share the QR code; Zyra marks the invoice paid when Horizon sees the memo</li>
               </ol>
             </div>
           </section>
@@ -121,7 +120,7 @@ export default function CryptoPaymentsDoc() {
               Zyra provides secure wallet management for your crypto transactions. You can view your balances, transaction history, and withdraw your funds anytime.
             </p>
             <ul className="list-disc list-inside space-y-2 text-muted-foreground">
-              <li>Real-time balance tracking across multiple networks</li>
+              <li>Real-time confirmation on Stellar via Horizon</li>
               <li>Low withdrawal fees</li>
               <li>Automatic currency conversion if needed</li>
               <li>Full transaction history and reporting</li>

@@ -858,7 +858,7 @@ export default function BrandEditorPage() {
                 <label htmlFor="brand-payment-crypto-enabled" className="text-sm text-muted-foreground">
                   Enable Crypto
                   {!brand.payment?.receiver && (
-                    <span className="block text-xs text-amber-600 dark:text-amber-500">Add wallet address first</span>
+                    <span className="block text-xs text-amber-600 dark:text-amber-500">Add Stellar address first</span>
                   )}
                 </label>
                 <input
@@ -905,7 +905,7 @@ export default function BrandEditorPage() {
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
-              <label htmlFor="brand-payment-receiver" className="text-sm text-muted-foreground">Crypto Receiver (wallet)</label>
+              <label htmlFor="brand-payment-receiver" className="text-sm text-muted-foreground">Stellar Receiver (G...)</label>
               <input
                 id="brand-payment-receiver"
                 className="w-full px-3 py-2 rounded border border-border bg-background font-mono"
@@ -914,11 +914,11 @@ export default function BrandEditorPage() {
                   ...brand,
                   payment: {
                     ...(brand.payment || {}),
-                    receiver: e.target.value,
+                    receiver: e.target.value.trim(),
                     ...(e.target.value ? {} : { cryptoEnabled: false }),
                   }
                 })}
-                placeholder="0x... (wallet address)"
+                placeholder="G... Stellar public key"
               />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">

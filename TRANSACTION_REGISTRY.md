@@ -1,6 +1,6 @@
 # TransactionRegistry
 
-All your payments are automatically recorded on the Lisk blockchain for complete transparency and audit trail.
+All your payments are automatically recorded on the Stellar network for complete transparency and audit trail.
 
 **Everything is automatic — no setup or user action needed.**
 
@@ -8,7 +8,7 @@ All your payments are automatically recorded on the Lisk blockchain for complete
 
 When a payment is processed (mobile money or crypto):
 
-✅ Transaction recorded on Lisk mainnet  
+✅ Transaction recorded on Stellar  
 ✅ Unique verification reference created  
 ✅ Status tracked (Recorded → Settled)  
 ✅ Invoice created with on-chain confirmation  
@@ -18,27 +18,27 @@ When a payment is processed (mobile money or crypto):
 
 Your transactions appear automatically in your invoice records with blockchain confirmation.
 
-To view all transactions on the blockchain:  
-**Explorer:** https://liskscan.com/address/0x00FE619DD3d5cd516DEC65A629823fc557A6eA9a
+To view recorded transactions on Stellar:  
+**Explorer:** https://stellar.expert/explorer/public (or `/testnet` when `NEXT_PUBLIC_STELLAR_NETWORK=testnet`)
 
 ## How It Works
 
 ### Mobile Money Payments
 ```
-Customer Pays → Paystack → Automatically Recorded on Lisk
+Customer Pays → Paystack → Automatically Recorded on Stellar
 ```
 
 ### Crypto Payments
 ```
-Customer Pays → Thirdweb → Automatically Recorded on Lisk
+Customer Pays XLM or USDC → Horizon confirms payment → Automatically Recorded on Stellar
 ```
 
 ## Transaction Details
 
 Each recorded transaction includes:
-- Merchant wallet address
+- Merchant Stellar address
 - Payer address
-- Amount and currency
+- Amount and asset
 - Unique reference hash
 - Timestamp
 - Status (Recorded/Settled/Refunded)
@@ -48,20 +48,22 @@ Each recorded transaction includes:
 Get transaction details programmatically:
 
 ```
-GET /api/transaction-registry?id=1
-GET /api/transaction-registry?merchant=0xAddress
+GET /api/transaction-registry?id=reg_...
+GET /api/transaction-registry?merchant=G...
 ```
 
 ## Blockchain Details
 
-- **Network:** Lisk Mainnet (1135)
-- **Contract:** `0x00FE619DD3d5cd516DEC65A629823fc557A6eA9a`
-- **Explorer:** https://liskscan.com
+- **Network:** Stellar (public or testnet)
+- **Horizon:** `https://horizon.stellar.org` or `https://horizon-testnet.stellar.org`
+- **Explorer:** https://stellar.expert
+
+Set `STELLAR_RECORDER_SECRET` to a funded Stellar account so registry entries are submitted on-chain. Without it, records are stored in Firestore only.
 
 ## Why This Matters
 
 Your transactions are:
-- **Permanent** - Recorded on Lisk blockchain forever
+- **Permanent** - Recorded on Stellar forever (when the recorder account is configured)
 - **Verifiable** - Can be checked by anyone
 - **Immutable** - Cannot be altered or deleted
 - **Transparent** - Complete audit trail

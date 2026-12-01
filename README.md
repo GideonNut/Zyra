@@ -45,7 +45,7 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
 
 - **Frontend**: Next.js 15, React 19, TypeScript
 - **UI Components**: shadcn/ui, Tailwind CSS
-- **Crypto Payments**: [thirdweb Payments](https://portal.thirdweb.com/payments)
+- **Crypto Payments**: Stellar (XLM and USDC via Horizon)
 - **Mobile Money**: Paystack API integration
 - **Wallet Connection**: Thirdweb Connect Button
 - **Database**: Firebase Firestore
@@ -59,7 +59,8 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
    - `FIREBASE_PROJECT_ID`: Your Firebase project ID
    - `FIREBASE_PRIVATE_KEY`: Your Firebase service account private key
    - `FIREBASE_CLIENT_EMAIL`: Your Firebase service account email
-   - `THIRDWEB_SECRET_KEY`: Your Thirdweb secret key
+   - `NEXT_PUBLIC_STELLAR_NETWORK`: `testnet` or `public`
+  - `STELLAR_RECORDER_SECRET`: Funded Stellar secret key for on-chain records
    - `PAYSTACK_SECRET_KEY`: Your Paystack secret key
    - `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`: Your Paystack public key
 5. Run the development server: `npm run dev`
@@ -73,8 +74,12 @@ FIREBASE_PROJECT_ID=your-project-id
 FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nYour private key here\n-----END PRIVATE KEY-----\n"
 FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com
 
-# Thirdweb Configuration
-THIRDWEB_SECRET_KEY=your_thirdweb_secret_key
+# Stellar
+NEXT_PUBLIC_STELLAR_NETWORK=testnet
+STELLAR_RECORDER_SECRET=S...
+NEXT_PUBLIC_STELLAR_RECEIVER=G...
+
+# Thirdweb (dashboard login)
 NEXT_PUBLIC_THIRDWEB_CLIENT_ID=your_thirdweb_client_id
 
 # Paystack Configuration
@@ -103,8 +108,8 @@ This will verify that your Firebase configuration is correct. See [HOW_TO_TEST_F
 
 ## Payment Methods Supported
 
-- **Cryptocurrencies**: All tokens supported by thirdweb Payments
+- **Cryptocurrencies**: USDC and XLM on Stellar
 - **Mobile Money**: Ghana (GHS), Nigeria (NGN), and other Paystack-supported currencies
-- **Cross-Chain**: Multiple blockchain networks supported
+- **On-chain registry**: Payment records submitted to Stellar via Horizon
 
 Built with modern web technologies for secure, fast, and reliable payment processing.

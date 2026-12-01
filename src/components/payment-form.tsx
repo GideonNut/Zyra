@@ -14,13 +14,9 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { useActiveAccount } from "thirdweb/react";
 import { useState, useEffect } from "react";
-import { toUnits } from "thirdweb";
-import { TokenSelector } from "@/components/ui/token-selector";
-import { SingleNetworkSelector } from "@/components/ui/network-selector";
-import { client } from "@/lib/constants";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
+import { StellarAssetCode, toStroops } from "@/lib/stellar";
 
 // Extend Window interface for Paystack
 declare global {
@@ -78,16 +74,6 @@ function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantit
 
 type FormValues = z.infer<typeof formSchema>;
 
-type TokenMetadata = {
-  chainId: number;
-  address: string;
-  decimals: number;
-  name: string;
-  symbol: string;
-  iconUri?: string;
-  priceUsd?: number;
-};
-
 interface PaymentFormProps {
   onSuccess?: () => void;
 }
@@ -97,12 +83,10 @@ interface GlobalSettings {
 }
 
 export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
-  const account = useActiveAccount();
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
-  const [selectedToken, setSelectedToken] = useState<TokenMetadata | null>(null);
-  const [selectedChainId, setSelectedChainId] = useState<number | undefined>(undefined);
+  const [selectedAsset, setSelectedAsset] = useState<StellarAssetCode>("USDC");
   const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "crypto" | "cash">("mobile_money");
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({});
   
@@ -240,29 +224,24 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         }
       }
       if (values.paymentMethod === "crypto") {
-        // Handle crypto payments
-        if (!selectedChainId) {
-          alert("Please select a chain");
-          return;
-        }
-
-        if (!selectedToken) {
-          alert("Please select a token");
+        const receiver = brand?.payment?.receiver;
+        if (!receiver) {
+          alert("This company has no Stellar receiving address configured");
+          setIsCreating(false);
           return;
         }
 
         const baseAmount = parseFloat(values.amount);
-        const feePercentage = 0.03; // 3%
+        const feePercentage = 0.03;
         const feeAmount = baseAmount * feePercentage;
-        const totalAmount = baseAmount + feeAmount;
-
-        // Convert amounts to smallest units using thirdweb's toUnits function
-        const baseAmountInWei = toUnits(baseAmount.toString(), selectedToken.decimals).toString();
-        const feeAmountInWei = toUnits(feeAmount.toString(), selectedToken.decimals).toString();
         const includesPlatformFee = Boolean(globalSettings?.feeRecipient);
-        const totalAmountInWei = includesPlatformFee
-          ? (BigInt(baseAmountInWei) + BigInt(feeAmountInWei)).toString()
-          : baseAmountInWei;
+        const totalAmount = includesPlatformFee ? baseAmount + feeAmount : baseAmount;
+
+        const baseAmountInStroops = toStroops(baseAmount);
+        const feeAmountInStroops = toStroops(feeAmount);
+        const totalAmountInStroops = includesPlatformFee
+          ? (BigInt(baseAmountInStroops) + BigInt(feeAmountInStroops)).toString()
+          : baseAmountInStroops;
 
         const response = await fetch('/api/create-payment-link', {
           method: 'POST',
@@ -273,18 +252,10 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             title: values.customerName,
             description: values.description || undefined,
             companySlug: slug,
-            destinationToken: {
-              chainId: selectedToken.chainId,
-              address: selectedToken.address,
-              decimals: selectedToken.decimals,
-              symbol: selectedToken.symbol,
-              name: selectedToken.name,
-            },
+            asset: selectedAsset,
             intent: {
-              destinationChainId: selectedChainId,
-              destinationTokenAddress: selectedToken.address,
-              receiver: brand?.payment?.receiver || account!.address,
-              amount: totalAmountInWei,
+              receiver,
+              amount: totalAmountInStroops,
             },
             metadata: {
               originalAmount: baseAmount,
@@ -294,8 +265,8 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             },
             feeBreakdown: includesPlatformFee
               ? {
-                  baseAmountWei: baseAmountInWei,
-                  feeAmountWei: feeAmountInWei,
+                  baseAmountWei: baseAmountInStroops,
+                  feeAmountWei: feeAmountInStroops,
                   feePercentage: 3,
                 }
               : undefined,
@@ -565,32 +536,19 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             />
 
             {paymentMethod === "crypto" && (
-              <>
-                <FormItem>
-                  <FormLabel>Chain</FormLabel>
-                  <FormControl>
-                    <SingleNetworkSelector
-                      chainId={selectedChainId}
-                      onChange={setSelectedChainId}
-                      placeholder="Select a chain"
-                    />
-                  </FormControl>
-                </FormItem>
-
-                <FormItem>
-                  <FormLabel>Token</FormLabel>
-                  <FormControl>
-                    <TokenSelector
-                      selectedToken={selectedToken ? { chainId: selectedToken.chainId, address: selectedToken.address } : undefined}
-                      onChange={setSelectedToken}
-                      chainId={selectedChainId || 1}
-                      client={client}
-                      enabled={!!selectedChainId}
-                      placeholder="Select a token"
-                    />
-                  </FormControl>
-                </FormItem>
-              </>
+              <FormItem>
+                <FormLabel>Stellar Asset</FormLabel>
+                <FormControl>
+                  <select
+                    value={selectedAsset}
+                    onChange={(e) => setSelectedAsset(e.target.value as StellarAssetCode)}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <option value="USDC">USDC — USD Coin on Stellar</option>
+                    <option value="XLM">XLM — Stellar Lumens</option>
+                  </select>
+                </FormControl>
+              </FormItem>
             )}
 
             {brand?.inventory?.enabled && (

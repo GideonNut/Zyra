@@ -4,7 +4,7 @@
 
 ## What's Happening Behind the Scenes
 
-Every payment (mobile money or crypto) is automatically recorded on the Lisk blockchain via the TransactionRegistry smart contract.
+Every payment (mobile money or crypto) is recorded on Stellar via Horizon. A funded recorder account submits a transaction with a hash memo and `manageData` entry. Firestore stores a queryable copy.
 
 ### Automatic Flows
 
@@ -13,71 +13,49 @@ Every payment (mobile money or crypto) is automatically recorded on the Lisk blo
 2. Paystack processes payment
 3. Frontend calls `/api/paystack/verify`
 4. Backend verifies with Paystack
-5. **Automatically:** Transaction recorded to Lisk registry
+5. **Automatically:** Transaction recorded to Stellar registry
 6. **Automatically:** Invoice created in Firebase
 7. **Automatically:** WhatsApp notification sent
 
-#### Crypto (Thirdweb)
-1. Customer creates crypto payment link
-2. Customer scans QR and pays via Thirdweb
-3. **Webhook endpoint:** `/api/webhooks/thirdweb-payment`
-4. **Automatically:** Transaction recorded to Lisk registry
-5. **Automatically:** Invoice created in Firebase  
-6. **Automatically:** WhatsApp notification sent
+#### Crypto (Stellar)
+1. Merchant creates an XLM or USDC invoice
+2. Customer pays with a Stellar wallet (SEP-7 URI / QR), including the invoice memo
+3. Invoice page polls `/api/stellar/verify-payment`
+4. Horizon match → invoice marked paid
+5. **Automatically:** Transaction recorded to Stellar registry
+6. **Automatically:** Invoice created in Firebase
 
 ### Code Structure
 
-**Services (No manual setup needed):**
-- `src/lib/transaction-registry.ts` - Lisk contract interaction
-- `src/lib/transaction-recorder.ts` - Transaction recording utilities
+**Services:**
+- `src/lib/stellar.ts` - Network, assets, SEP-7 URIs
+- `src/lib/stellar-horizon.ts` - Incoming payment matching
+- `src/lib/transaction-registry.ts` - On-chain + Firestore registry
+- `src/lib/transaction-recorder.ts` - Hashing and record helpers
 
-**API Endpoints (Automatic):**
+**API Endpoints:**
 - `src/app/api/paystack/verify/route.ts` - Records Paystack transactions
-- `src/app/api/webhooks/thirdweb-payment/route.ts` - Records crypto transactions
-- `src/app/api/transaction-registry/route.ts` - Query API for developers
-
-**React Hooks (Optional for queries):**
-- `src/hooks/useTransactionRegistry.ts` - Query recorded transactions
-- `src/hooks/usePaymentTracking.ts` - Track payment state
+- `src/app/api/stellar/verify-payment/route.ts` - Confirms Stellar payments
+- `src/app/api/transaction-registry/route.ts` - Query API
 
 ## Configuration
 
-Everything is pre-configured with defaults:
-- Contract address: `0x00FE619DD3d5cd516DEC65A629823fc557A6eA9a`
-- Network: Lisk Mainnet (1135)
-- RPC: `https://rpc.mainnet.lisk.com`
+```env
+NEXT_PUBLIC_STELLAR_NETWORK=testnet
+STELLAR_RECORDER_SECRET=S...
+NEXT_PUBLIC_STELLAR_RECEIVER=G...
+```
 
-No environment variables needed - it just works.
+Fund the recorder account with a small amount of XLM so it can pay fees.
 
-## Troubleshooting for Developers
+## Troubleshooting
 
-**Transactions not recording?**
-- Check server logs: `recordTransactionToRegistry` function
-- Verify Paystack/Thirdweb payment succeeded
-- Check Firebase invoice creation logs
-- Current implementation logs to console (graceful degradation)
+**Transactions not recording on-chain?**
+- Check `STELLAR_RECORDER_SECRET` is set and the account is funded
+- Check server logs for Horizon submit errors
+- Firestore still stores the record if submit fails
 
-**API Query Issues?**
-- Ensure payment was marked as successful
-- Transaction IDs are 1-based
-- Merchant addresses are checksummed addresses
-
-**Webhook Not Firing?**
-- Configure Thirdweb dashboard with webhook URL
-- Verify endpoint returns 200 status
-- Check request headers and body format
-
-## Monitoring
-
-Transactions are visible at:
-- **On-chain:** https://liskscan.com/address/0x00FE619DD3d5cd516DEC65A629823fc557A6eA9a
-- **Invoices:** Firebase `invoices` collection
-- **Logs:** Server console output
-
-## Future Enhancements
-
-Possible improvements (not required):
-- Real contract signing instead of mock recording
-- Transaction status updates via smart contract
-- Refund tracking and processing
-- Automated settlement verification
+**Crypto invoice never marks paid?**
+- Customer must include the exact memo shown on the invoice
+- Amount and asset (XLM vs USDC) must match
+- Destination must be the company's Stellar `G...` address

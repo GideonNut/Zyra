@@ -1,217 +1,173 @@
-import { getContract, readContract, prepareContractCall, sendTransaction } from "thirdweb";
-import { client } from "./constants";
-import { defineChain } from "thirdweb/chains";
+import {
+  Asset,
+  Horizon,
+  Keypair,
+  Memo,
+  Networks,
+  Operation,
+  TransactionBuilder,
+} from "@stellar/stellar-sdk";
+import { getFirestoreInstance, COLLECTIONS } from "./firestore";
+import {
+  explorerTxUrl,
+  getHorizonUrl,
+  getNetworkPassphrase,
+  getStellarNetwork,
+  hashToMemoBuffer,
+  isStellarPublicKey,
+  memoFromReference,
+} from "./stellar";
+import { TransactionStatus } from "./transaction-status";
 
-// Lisk Mainnet configuration
-const LISK_MAINNET = defineChain({
-  id: 1135,
-  name: "Lisk",
-  rpc: "https://rpc.mainnet.lisk.com",
-  blockExplorer: {
-    name: "Lisk Scan",
-    url: "https://liskscan.com",
-    apiUrl: "https://api.liskscan.com/api",
-  },
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-} as any);
+export { TransactionStatus };
 
-const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_TRANSACTION_REGISTRY_ADDRESS || "0x00FE619DD3d5cd516DEC65A629823fc557A6eA9a";
-
-// TransactionRegistry ABI
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const TRANSACTION_REGISTRY_ABI: any = [
-  {
-    type: "function",
-    name: "recordTransaction",
-    inputs: [
-      { name: "merchant", type: "address" },
-      { name: "payer", type: "address" },
-      { name: "amount", type: "uint256" },
-      { name: "token", type: "address" },
-      { name: "referenceHash", type: "string" },
-    ],
-    outputs: [{ type: "uint256" }],
-    stateMutability: "nonpayable",
-  },
-  {
-    type: "function",
-    name: "updateTransactionStatus",
-    inputs: [
-      { name: "id", type: "uint256" },
-      { name: "status", type: "uint8" },
-    ],
-    outputs: [],
-    stateMutability: "nonpayable",
-  },
-  {
-    type: "function",
-    name: "getTransaction",
-    inputs: [{ name: "id", type: "uint256" }],
-    outputs: [
-      {
-        type: "tuple",
-        components: [
-          { name: "id", type: "uint256" },
-          { name: "merchant", type: "address" },
-          { name: "payer", type: "address" },
-          { name: "amount", type: "uint256" },
-          { name: "token", type: "address" },
-          { name: "referenceHash", type: "string" },
-          { name: "timestamp", type: "uint256" },
-          { name: "status", type: "uint8" },
-        ],
-      },
-    ],
-    stateMutability: "view",
-  },
-  {
-    type: "function",
-    name: "getMerchantTxIds",
-    inputs: [{ name: "merchant", type: "address" }],
-    outputs: [{ type: "uint256[]" }],
-    stateMutability: "view",
-  },
-  {
-    type: "event",
-    name: "TransactionRecorded",
-    inputs: [
-      { name: "id", type: "uint256", indexed: true },
-      { name: "merchant", type: "address", indexed: true },
-      { name: "payer", type: "address", indexed: true },
-      { name: "amount", type: "uint256" },
-      { name: "token", type: "address" },
-      { name: "referenceHash", type: "string" },
-      { name: "timestamp", type: "uint256" },
-    ],
-  },
-  {
-    type: "event",
-    name: "TransactionStatusUpdated",
-    inputs: [
-      { name: "id", type: "uint256", indexed: true },
-      { name: "status", type: "uint8" },
-      { name: "timestamp", type: "uint256" },
-    ],
-  },
-];
-
-// Transaction status enum
-export enum TransactionStatus {
-  Recorded = 0,
-  Settled = 1,
-  Refunded = 2,
+export interface RegistryTransaction {
+  id: string;
+  merchant: string;
+  payer: string;
+  amount: string;
+  token: string;
+  referenceHash: string;
+  paymentReference?: string;
+  paymentMethod?: string;
+  customerName?: string;
+  description?: string;
+  timestamp: number;
+  status: TransactionStatus;
+  stellarTxHash?: string;
+  explorerUrl?: string;
+  network: string;
 }
 
-// Get contract instance
-export const getTransactionRegistryContract = () => {
-  return getContract({
-    client,
-    chain: LISK_MAINNET,
-    address: CONTRACT_ADDRESS,
-    abi: TRANSACTION_REGISTRY_ABI,
-  });
-};
+function horizonServer() {
+  return new Horizon.Server(getHorizonUrl());
+}
 
-// Record a transaction
+function networkPassphrase(): string {
+  const network = getStellarNetwork();
+  return network === "public" ? Networks.PUBLIC : Networks.TESTNET;
+}
+
+async function persistRecord(record: RegistryTransaction): Promise<void> {
+  const db = getFirestoreInstance();
+  await db.collection(COLLECTIONS.STELLAR_REGISTRY).doc(record.id).set(record, { merge: true });
+}
+
+async function submitOnChain(record: RegistryTransaction): Promise<string | undefined> {
+  const secret = process.env.STELLAR_RECORDER_SECRET;
+  if (!secret) {
+    console.warn("STELLAR_RECORDER_SECRET is not set; storing registry entry off-chain only");
+    return undefined;
+  }
+
+  const source = Keypair.fromSecret(secret);
+  const server = horizonServer();
+  const account = await server.loadAccount(source.publicKey());
+  const fee = await server.fetchBaseFee();
+
+  const memoHash = hashToMemoBuffer(record.referenceHash);
+  const dataName = `zyra:${record.id}`.slice(0, 64);
+  const dataValue = Buffer.from(record.referenceHash.replace(/^0x/, "").slice(0, 64), "utf8").subarray(0, 64);
+
+  const builder = new TransactionBuilder(account, {
+    fee: fee.toString(),
+    networkPassphrase: getNetworkPassphrase() || networkPassphrase(),
+  })
+    .addMemo(Memo.hash(memoHash))
+    .addOperation(
+      Operation.manageData({
+        name: dataName,
+        value: dataValue,
+      })
+    );
+
+  if (isStellarPublicKey(record.merchant) && record.merchant !== source.publicKey()) {
+    builder.addOperation(
+      Operation.payment({
+        destination: record.merchant,
+        asset: Asset.native(),
+        amount: "0.0000001",
+      })
+    );
+  }
+
+  const transaction = builder.setTimeout(60).build();
+  transaction.sign(source);
+  const result = await server.submitTransaction(transaction);
+  return result.hash;
+}
+
 export const recordTransaction = async (
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  account: any,
+  _account: unknown,
   merchant: string,
   payer: string,
   amount: bigint,
   token: string,
-  referenceHash: string
+  referenceHash: string,
+  extra?: Partial<RegistryTransaction>
 ): Promise<string> => {
+  const id = extra?.id ?? `reg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const record: RegistryTransaction = {
+    id,
+    merchant,
+    payer,
+    amount: amount.toString(),
+    token,
+    referenceHash,
+    paymentReference: extra?.paymentReference,
+    paymentMethod: extra?.paymentMethod,
+    customerName: extra?.customerName,
+    description: extra?.description,
+    timestamp: Math.floor(Date.now() / 1000),
+    status: TransactionStatus.Recorded,
+    network: getStellarNetwork(),
+  };
+
   try {
-    const contract = getTransactionRegistryContract();
-    
-    const transaction = prepareContractCall({
-      contract,
-      method: "recordTransaction",
-      params: [merchant, payer, amount, token, referenceHash],
-    });
-
-    const result = await sendTransaction({
-      account,
-      transaction,
-    });
-
-    // Parse the transaction receipt to get the ID
-    if (result) {
-      // You can emit an event or log the transaction hash
-      console.log("Transaction recorded:", result.transactionHash);
-    }
-
-    return result.transactionHash;
+    const hash = await submitOnChain(record);
+    record.stellarTxHash = hash;
+    record.explorerUrl = hash ? explorerTxUrl(hash) : undefined;
   } catch (error) {
-    console.error("Error recording transaction:", error);
-    throw error;
+    console.error("Stellar registry submit failed; keeping Firestore record:", error);
   }
+
+  await persistRecord(record);
+  return record.stellarTxHash || record.id;
 };
 
-// Update transaction status
 export const updateTransactionStatus = async (
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  account: any,
-  transactionId: bigint,
+  _account: unknown,
+  transactionId: bigint | string,
   status: TransactionStatus
 ): Promise<{ transactionHash: string }> => {
-  try {
-    const contract = getTransactionRegistryContract();
-    
-    const transaction = prepareContractCall({
-      contract,
-      method: "updateTransactionStatus",
-      params: [transactionId, status],
-    });
-
-    const result = await sendTransaction({
-      account,
-      transaction,
-    });
-
-    console.log("Transaction status updated:", result.transactionHash);
-    return result;
-  } catch (error) {
-    console.error("Error updating transaction status:", error);
-    throw error;
+  const id = transactionId.toString();
+  const db = getFirestoreInstance();
+  const ref = db.collection(COLLECTIONS.STELLAR_REGISTRY).doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new Error("Registry transaction not found");
   }
+  await ref.update({ status });
+  const data = snap.data() as RegistryTransaction;
+  return { transactionHash: data.stellarTxHash || id };
 };
 
-// Get transaction details
-export const getTransaction = async (transactionId: bigint) => {
-  try {
-    const contract = getTransactionRegistryContract();
-    
-    const tx = await readContract({
-      contract,
-      method: "getTransaction",
-      params: [transactionId],
-    });
-
-    return tx;
-  } catch (error) {
-    console.error("Error fetching transaction:", error);
-    throw error;
-  }
+export const getTransaction = async (transactionId: bigint | string): Promise<RegistryTransaction | null> => {
+  const db = getFirestoreInstance();
+  const snap = await db.collection(COLLECTIONS.STELLAR_REGISTRY).doc(transactionId.toString()).get();
+  if (!snap.exists) return null;
+  return snap.data() as RegistryTransaction;
 };
 
-// Get merchant transactions
-export const getMerchantTransactions = async (merchantAddress: string) => {
-  try {
-    const contract = getTransactionRegistryContract();
-    
-    const txIds = await readContract({
-      contract,
-      method: "getMerchantTxIds",
-      params: [merchantAddress],
-    });
-
-    return txIds;
-  } catch (error) {
-    console.error("Error fetching merchant transactions:", error);
-    throw error;
-  }
+export const getMerchantTransactions = async (merchantAddress: string): Promise<RegistryTransaction[]> => {
+  const db = getFirestoreInstance();
+  const snapshot = await db
+    .collection(COLLECTIONS.STELLAR_REGISTRY)
+    .where("merchant", "==", merchantAddress)
+    .get();
+  return snapshot.docs
+    .map((doc) => doc.data() as RegistryTransaction)
+    .sort((a, b) => b.timestamp - a.timestamp);
 };
 
-export { LISK_MAINNET };
+export { memoFromReference };

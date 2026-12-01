@@ -65,7 +65,7 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
       } else {
         // Crypto payment
         const destinationToken = inv.destinationToken as Record<string, unknown> | undefined;
-        const decimals = (destinationToken?.decimals as number) || 18;
+        const decimals = (destinationToken?.decimals as number) ?? 7;
         const amount = parseFloat((inv.amount as string) || "0") / Math.pow(10, decimals);
         
         return {
@@ -74,7 +74,9 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
           description: (inv.description as string) || "N/A",
           amount: amount.toFixed(6),
           currency: (destinationToken?.symbol as string) || "N/A",
-          paymentMethod: `Crypto (Chain ${destinationToken?.chainId || "N/A"})`,
+          paymentMethod: destinationToken?.network === "stellar" || destinationToken?.chainId === 0
+            ? "Crypto (Stellar)"
+            : `Crypto (Chain ${destinationToken?.chainId || "N/A"})`,
           status: "Paid", // Assuming crypto payments are paid when they appear
           customerName: (inv.title as string) || "N/A", // Using title as customer name for crypto
           customerEmail: "N/A",

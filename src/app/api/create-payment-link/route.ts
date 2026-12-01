@@ -1,7 +1,15 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { saveCompanyCryptoInvoice } from '@/lib/crypto-invoice-storage';
-import { savePaymentLinkMeta } from '@/lib/payment-link-storage';
-import { getBrandBySlug } from '@/lib/brand-storage';
+import { NextRequest, NextResponse } from "next/server";
+import { saveCompanyCryptoInvoice } from "@/lib/crypto-invoice-storage";
+import { savePaymentLinkMeta, saveStellarPaymentLink } from "@/lib/payment-link-storage";
+import { getBrandBySlug } from "@/lib/brand-storage";
+import {
+  buildSep7PayUri,
+  destinationTokenFromAsset,
+  fromStroops,
+  isStellarPublicKey,
+  memoFromReference,
+  StellarAssetCode,
+} from "@/lib/stellar";
 
 type FeeBreakdownBody = {
   baseAmountWei: string;
@@ -9,30 +17,36 @@ type FeeBreakdownBody = {
   feePercentage?: number;
 };
 
-type DestinationTokenBody = {
-  chainId: number;
-  address: string;
-  decimals: number;
-  symbol: string;
-  name: string;
-};
-
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { title, description, intent, feeBreakdown, companySlug, destinationToken } = body as {
+    const { title, description, intent, feeBreakdown, companySlug, asset } = body as {
       title: string;
       description?: string;
       intent: {
-        destinationChainId: number;
-        destinationTokenAddress: string;
         receiver: string;
         amount: string;
       };
       feeBreakdown?: FeeBreakdownBody;
       companySlug?: string;
-      destinationToken?: DestinationTokenBody;
+      asset?: StellarAssetCode;
     };
+
+    const assetCode: StellarAssetCode = asset === "XLM" ? "XLM" : "USDC";
+
+    if (!title || !intent?.receiver || !intent?.amount) {
+      return NextResponse.json(
+        { error: "title, receiver, and amount are required" },
+        { status: 400 }
+      );
+    }
+
+    if (!isStellarPublicKey(intent.receiver)) {
+      return NextResponse.json(
+        { error: "Receiver must be a Stellar public key (G...)" },
+        { status: 400 }
+      );
+    }
 
     if (companySlug) {
       const brand = await getBrandBySlug(companySlug);
@@ -40,71 +54,74 @@ export async function POST(request: NextRequest) {
         !!brand?.payment?.cryptoEnabled && !!brand?.payment?.receiver;
       if (!cryptoEnabled) {
         return NextResponse.json(
-          { error: 'Crypto payments are not enabled for this company' },
+          { error: "Crypto payments are not enabled for this company" },
+          { status: 403 }
+        );
+      }
+      if (brand?.payment?.receiver && brand.payment.receiver !== intent.receiver) {
+        return NextResponse.json(
+          { error: "Receiver does not match this company's Stellar address" },
           { status: 403 }
         );
       }
     }
 
-    const response = await fetch('https://payments.thirdweb.com/v1/developer/links', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-secret-key': process.env.THIRDWEB_SECRET_KEY!,
-      },
-      body: JSON.stringify({
-        title,
-        description,
-        intent,
-      }),
+    const id = `stl_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+    const pageLink = `${baseUrl.replace(/\/$/, "")}/${id}`;
+    const memo = memoFromReference(id);
+    const destinationToken = destinationTokenFromAsset(assetCode);
+    const stellarPayUri = buildSep7PayUri({
+      destination: intent.receiver,
+      amount: fromStroops(intent.amount),
+      asset: assetCode,
+      memo,
     });
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      console.error('Payment link creation failed:', errorData);
-      return NextResponse.json(
-        { error: 'Failed to create payment link' },
-        { status: response.status }
-      );
+    await saveStellarPaymentLink({
+      id,
+      title,
+      description,
+      link: pageLink,
+      stellarPayUri,
+      receiver: intent.receiver,
+      amount: intent.amount,
+      memo,
+      asset: assetCode,
+      destinationToken,
+      companySlug: companySlug ?? null,
+      status: "unpaid",
+      createdAt: new Date().toISOString(),
+    });
+
+    await savePaymentLinkMeta(id, {
+      companySlug: companySlug ?? null,
+      ...(feeBreakdown?.baseAmountWei && feeBreakdown?.feeAmountWei
+        ? {
+            baseAmountWei: feeBreakdown.baseAmountWei,
+            feeAmountWei: feeBreakdown.feeAmountWei,
+            feePercentage: feeBreakdown.feePercentage ?? 3,
+          }
+        : {}),
+    });
+
+    if (companySlug) {
+      await saveCompanyCryptoInvoice(companySlug, {
+        paymentLinkId: id,
+        title,
+        description,
+        amount: intent.amount,
+        receiver: intent.receiver,
+        destinationToken,
+        status: "unpaid",
+      });
     }
 
-    const data = await response.json();
-    const linkPayload = data.data as { id?: string; link?: string };
-
-    if (linkPayload?.id) {
-      try {
-        await savePaymentLinkMeta(linkPayload.id, {
-          companySlug: companySlug ?? null,
-          ...(feeBreakdown?.baseAmountWei && feeBreakdown?.feeAmountWei
-            ? {
-                baseAmountWei: feeBreakdown.baseAmountWei,
-                feeAmountWei: feeBreakdown.feeAmountWei,
-                feePercentage: feeBreakdown.feePercentage ?? 3,
-              }
-            : {}),
-        });
-
-        if (companySlug && destinationToken) {
-          await saveCompanyCryptoInvoice(companySlug, {
-            paymentLinkId: linkPayload.id,
-            title,
-            description,
-            amount: intent.amount,
-            receiver: intent.receiver,
-            destinationToken,
-            status: 'unpaid',
-          });
-        }
-      } catch (persistErr) {
-        console.error('Could not persist payment link metadata:', persistErr);
-      }
-    }
-
-    return NextResponse.json(linkPayload);
+    return NextResponse.json({ id, link: pageLink, stellarPayUri, memo });
   } catch (error) {
-    console.error('Error creating payment link:', error);
+    console.error("Error creating payment link:", error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: "Internal server error" },
       { status: 500 }
     );
   }

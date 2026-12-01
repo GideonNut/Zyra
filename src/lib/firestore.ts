@@ -63,5 +63,7 @@ export const COLLECTIONS = {
   COMPANY_ADDRESSES: 'companyAddresses',
   /** Optional line items (base vs Zyra fee in wei) for customer invoice display; keyed by payment link id. */
   PAYMENT_LINK_BREAKDOWN: 'paymentLinkBreakdown',
+  STELLAR_REGISTRY: 'stellarRegistry',
+  STELLAR_PAYMENT_LINKS: 'stellarPaymentLinks',
 } as const;
 
