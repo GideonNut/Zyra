@@ -57,6 +57,7 @@ interface PaymentLink {
   receiver: string;
   amount: string;
   checkoutAmount?: string;
+  networkName?: string;
   destinationToken: {
     chainId: number;
     address: string;
@@ -286,7 +287,10 @@ export default function Home() {
       createdAt: link.createdAt,
       destinationToken: link.destinationToken,
       priceUsd: link.priceUsd,
-      metadata: link.paymentProvider === "thirdweb" && link.checkoutAmount
+      metadata:
+        link.paymentProvider === "thirdweb" &&
+        link.destinationToken.symbol === "USDC" &&
+        link.checkoutAmount
         ? {
             original_amount: Number(link.checkoutAmount),
             original_currency: "USD",

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { base } from "thirdweb/chains";
-import { eth_getTransactionReceipt, getRpcClient } from "thirdweb/rpc";
+import {
+  eth_getTransactionByHash,
+  eth_getTransactionReceipt,
+  getRpcClient,
+} from "thirdweb/rpc";
 import { client } from "@/lib/constants";
+import { getThirdwebNetwork } from "@/lib/thirdweb-payment-options";
 import {
   getThirdwebPaymentLink,
   markThirdwebPaymentLinkPaid,
@@ -63,28 +67,41 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const rpc = getRpcClient({ client, chain: base });
+    const network = getThirdwebNetwork(link.destinationToken.chainId);
+    if (!network) {
+      return NextResponse.json({ error: "Invoice destination network is unsupported" }, { status: 400 });
+    }
+
+    const rpc = getRpcClient({ client, chain: network.chain });
     const receipt = await eth_getTransactionReceipt(rpc, { hash: transactionHash });
     if (receipt.status !== "success") {
       return NextResponse.json({ error: "Transaction did not succeed" }, { status: 400 });
     }
 
-    const expectedRecipient = `0x${link.receiver.slice(2).toLowerCase().padStart(64, "0")}`;
-    const receivedAmount = receipt.logs.reduce((total, log) => {
-      if (
-        log.address.toLowerCase() !== link.destinationToken.address.toLowerCase() ||
-        log.topics[0]?.toLowerCase() !== TRANSFER_TOPIC ||
-        log.topics[2]?.toLowerCase() !== expectedRecipient
-      ) {
-        return total;
-      }
+    let receivedAmount = BigInt(0);
+    if (link.destinationToken.address) {
+      const expectedRecipient = `0x${link.receiver.slice(2).toLowerCase().padStart(64, "0")}`;
+      receivedAmount = receipt.logs.reduce((total, log) => {
+        if (
+          log.address.toLowerCase() !== link.destinationToken.address?.toLowerCase() ||
+          log.topics[0]?.toLowerCase() !== TRANSFER_TOPIC ||
+          log.topics[2]?.toLowerCase() !== expectedRecipient
+        ) {
+          return total;
+        }
 
-      return total + BigInt(log.data);
-    }, BigInt(0));
+        return total + BigInt(log.data);
+      }, BigInt(0));
+    } else {
+      const transaction = await eth_getTransactionByHash(rpc, { hash: transactionHash });
+      if (transaction.to?.toLowerCase() === link.receiver.toLowerCase()) {
+        receivedAmount = BigInt(transaction.value);
+      }
+    }
 
     if (receivedAmount < BigInt(link.amountAtomic)) {
       return NextResponse.json(
-        { error: "Transaction does not contain the required USDC payment to this invoice" },
+        { error: `Transaction does not contain the required ${link.destinationToken.symbol} payment to this invoice` },
         { status: 400 }
       );
     }

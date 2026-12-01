@@ -4,22 +4,13 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { CheckoutWidget } from "thirdweb/react";
-import { base } from "thirdweb/chains";
 import { client } from "@/lib/constants";
+import { getThirdwebNetwork } from "@/lib/thirdweb-payment-options";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Copy, Mail, Phone, Check } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { STELLAR_DECIMALS, explorerAccountUrl, explorerTxUrl } from "@/lib/stellar";
-
-const supportedCryptoTokens = {
-  1: [{ address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", name: "USD Coin", symbol: "USDC" }],
-  10: [{ address: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", name: "USD Coin", symbol: "USDC" }],
-  137: [{ address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", name: "USD Coin", symbol: "USDC" }],
-  8453: [{ address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", name: "USD Coin", symbol: "USDC" }],
-  42161: [{ address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", name: "USD Coin", symbol: "USDC" }],
-  43114: [{ address: "0xB97EF9Ef8734C71904D8002F8b6Bc66d9c48a6E", name: "USD Coin", symbol: "USDC" }],
-};
 
 interface InvoiceBreakdown {
   baseAmountWei: string;
@@ -42,9 +33,11 @@ interface PaymentLinkDetails {
   companySlug?: string | null;
   status?: "paid" | "unpaid";
   stellarTxHash?: string;
+  networkName?: string;
+  networkExplorerUrl?: string;
   destinationToken: {
     chainId: number;
-    address: string;
+    address?: string;
     symbol: string;
     decimals: number;
     name: string;
@@ -171,12 +164,13 @@ export default function InvoicePage() {
     transactions?: Array<{ chainId: number; transactionHash: string }>;
   }>) => {
     if (!paymentLink) return;
+    const destinationChainId = paymentLink.destinationToken.chainId;
     const completed = statuses.find(
-      (status) => status.status === "COMPLETED" && status.destinationChainId === base.id
+      (status) => status.status === "COMPLETED" && status.destinationChainId === destinationChainId
     );
-    const transaction = completed?.transactions?.find((item) => item.chainId === base.id);
+    const transaction = completed?.transactions?.find((item) => item.chainId === destinationChainId);
     if (!transaction) {
-      setPaymentError("Thirdweb completed checkout but did not return a Base transaction hash.");
+      setPaymentError(`Thirdweb completed checkout but did not return a ${paymentLink.networkName || "destination"} transaction hash.`);
       return;
     }
 
@@ -188,7 +182,7 @@ export default function InvoicePage() {
       });
       const result = await response.json();
       if (!response.ok || !result.paid) {
-        throw new Error(result.error || "Unable to verify the Base USDC payment");
+        throw new Error(result.error || `Unable to verify the ${paymentLink.destinationToken.symbol} payment`);
       }
 
       setPaid(true);
@@ -283,6 +277,10 @@ export default function InvoicePage() {
     const message = encodeURIComponent(`Invoice${note}for ${totalStr}. Pay: ${paymentLink.link}`);
     window.open(`sms:?body=${message}`);
   };
+
+  const invoiceNetwork = paymentLink?.paymentProvider === "thirdweb"
+    ? getThirdwebNetwork(paymentLink.destinationToken.chainId)
+    : undefined;
 
   if (loading) {
     return (
@@ -425,16 +423,15 @@ export default function InvoicePage() {
                 <div className="space-y-3">
                   {paid ? (
                     <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-center text-sm font-semibold text-emerald-600">
-                      Base USDC payment received
+                      {paymentLink.destinationToken.symbol} received on {paymentLink.networkName || "selected network"}
                     </p>
-                  ) : (
+                  ) : invoiceNetwork ? (
                     <CheckoutWidget
                       client={client}
-                      chain={base}
+                      chain={invoiceNetwork.chain}
                       amount={paymentLink.checkoutAmount || formatAmount(paymentLink.amount, dec)}
                       seller={paymentLink.receiver as `0x${string}`}
-                      tokenAddress={paymentLink.destinationToken.address as `0x${string}`}
-                      supportedTokens={supportedCryptoTokens}
+                      tokenAddress={paymentLink.destinationToken.address as `0x${string}` | undefined}
                       paymentMethods={["crypto"]}
                       name={paymentLink.title}
                       description={paymentLink.description}
@@ -446,6 +443,10 @@ export default function InvoicePage() {
                       onError={(error) => setPaymentError(error.message)}
                       showThirdwebBranding
                     />
+                  ) : (
+                    <p role="alert" className="text-sm text-destructive">
+                      This invoice uses an unsupported receiving network.
+                    </p>
                   )}
                   {paymentError && (
                     <p role="alert" className="text-sm text-destructive">{paymentError}</p>
@@ -499,7 +500,11 @@ export default function InvoicePage() {
                 </h3>
                 <p className="text-3xl font-bold text-foreground mb-2">{totalDisplay}</p>
                 <p className="text-xs text-muted-foreground">
-                  {formatAmount(paymentLink.amount, dec)} {sym} on {paymentLink.paymentProvider === "thirdweb" ? "Base" : "Stellar"}
+                  {formatAmount(paymentLink.amount, dec)} {sym} on {
+                    paymentLink.paymentProvider === "thirdweb"
+                      ? paymentLink.networkName || getThirdwebNetwork(paymentLink.destinationToken.chainId)?.name
+                      : "Stellar"
+                  }
                 </p>
                 <div className="w-16 h-1 bg-primary mx-auto rounded-full mt-2"></div>
               </div>
@@ -507,12 +512,16 @@ export default function InvoicePage() {
               {paid ? (
                 <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-center space-y-2">
                   <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                    Payment received on {paymentLink.paymentProvider === "thirdweb" ? "Base" : "Stellar"}
+                    Payment received on {
+                      paymentLink.paymentProvider === "thirdweb"
+                        ? paymentLink.networkName || getThirdwebNetwork(paymentLink.destinationToken.chainId)?.name
+                        : "Stellar"
+                    }
                   </p>
                   {stellarTxHash && (
                     <a
                       href={paymentLink.paymentProvider === "thirdweb"
-                        ? `https://basescan.org/tx/${stellarTxHash}`
+                        ? `${paymentLink.networkExplorerUrl || getThirdwebNetwork(paymentLink.destinationToken.chainId)?.explorerUrl}/tx/${stellarTxHash}`
                         : explorerTxUrl(stellarTxHash)}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -525,7 +534,7 @@ export default function InvoicePage() {
               ) : (
                 <p className="text-center text-xs text-muted-foreground">
                   {paymentLink.paymentProvider === "thirdweb"
-                    ? "Pay with USDC from Ethereum, Optimism, Polygon, Base, Arbitrum, or Avalanche. The merchant receives USDC on Base."
+                    ? `Pay with Thirdweb. The merchant receives ${paymentLink.destinationToken.symbol} on ${paymentLink.networkName || getThirdwebNetwork(paymentLink.destinationToken.chainId)?.name}.`
                     : <>Waiting for a Stellar payment with memo <span className="font-mono">{paymentLink.memo}</span></>}
                 </p>
               )}
@@ -533,13 +542,17 @@ export default function InvoicePage() {
               <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-2 text-sm">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Network</span>
-                  <span className="font-medium">{paymentLink.paymentProvider === "thirdweb" ? "Base" : "Stellar"}</span>
+                  <span className="font-medium">
+                    {paymentLink.paymentProvider === "thirdweb"
+                      ? paymentLink.networkName || getThirdwebNetwork(paymentLink.destinationToken.chainId)?.name
+                      : "Stellar"}
+                  </span>
                 </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Destination</span>
                   <a
                     href={paymentLink.paymentProvider === "thirdweb"
-                      ? `https://basescan.org/address/${paymentLink.receiver}`
+                      ? `${paymentLink.networkExplorerUrl || getThirdwebNetwork(paymentLink.destinationToken.chainId)?.explorerUrl}/address/${paymentLink.receiver}`
                       : explorerAccountUrl(paymentLink.receiver)}
                     target="_blank"
                     rel="noopener noreferrer"

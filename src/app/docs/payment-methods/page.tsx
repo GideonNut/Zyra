@@ -64,7 +64,7 @@ export default function PaymentMethodsDoc() {
           <section id="overview">
             <h2 className="text-2xl font-bold mb-3">Overview</h2>
             <p className="text-muted-foreground leading-relaxed">
-              Zyra offers three invoice payment options: crypto, mobile money, and card. Mobile money and card payments use Paystack; crypto checkout supports multiple networks through Thirdweb, with Stellar available when configured.
+              Zyra offers three invoice payment options: crypto, mobile money, and card. Mobile money and card payments use Paystack. For crypto invoices, the business owner selects the receiving network and currency through Thirdweb.
             </p>
           </section>
 
@@ -112,20 +112,19 @@ export default function PaymentMethodsDoc() {
             <h2 className="text-2xl font-bold mb-3">Cryptocurrency Payments</h2>
             <div className="space-y-4">
               <p className="text-muted-foreground leading-relaxed">
-                Crypto invoices can be paid with USDC from Ethereum, Optimism, Polygon, Base, Arbitrum, or Avalanche through Thirdweb. The merchant receives USDC on Base. Stellar XLM and USDC payments are also available when a Stellar receiver is configured.
+                Business owners can choose Ethereum, Optimism, Polygon, Base, Arbitrum, or Avalanche as the receiving network, then choose that network&apos;s USDC or native currency. Thirdweb checkout lets customers pay with the tokens available to their wallet and completes any required cross-chain steps to the invoice&apos;s selected destination.
               </p>
 
               <div className="bg-muted/30 p-6 rounded-lg border border-border/50 space-y-4">
                 <div>
-                  <h4 className="font-semibold mb-2">Supported Crypto Networks</h4>
+                  <h4 className="font-semibold mb-2">Receiving Networks and Currencies</h4>
                   <ul className="grid grid-cols-2 gap-2 text-sm text-muted-foreground">
-                    <li>✓ Ethereum</li>
-                    <li>✓ Optimism</li>
-                    <li>✓ Polygon</li>
-                    <li>✓ Base</li>
-                    <li>✓ Arbitrum</li>
-                    <li>✓ Avalanche</li>
-                    <li>✓ Stellar (when configured)</li>
+                    <li>✓ Ethereum — USDC or ETH</li>
+                    <li>✓ Optimism — USDC or ETH</li>
+                    <li>✓ Polygon — USDC or POL</li>
+                    <li>✓ Base — USDC or ETH</li>
+                    <li>✓ Arbitrum — USDC or ETH</li>
+                    <li>✓ Avalanche — USDC or AVAX</li>
                   </ul>
                 </div>
 
@@ -143,7 +142,7 @@ export default function PaymentMethodsDoc() {
                 <div className="border-t border-border/50 pt-4">
                   <h4 className="font-semibold mb-2">How It Works</h4>
                   <p className="text-sm text-muted-foreground">
-                    The crypto invoice includes a QR code that opens its checkout page. Customers choose a supported network and pay with USDC; Thirdweb bridges payment to Base, where Zyra verifies settlement to the merchant.
+                    The crypto invoice includes a QR code that opens its Thirdweb checkout. Customers connect a wallet, choose an available source token, and Thirdweb executes required approvals, swaps, cross-chain transfers, and completion tracking. Zyra verifies settlement on the destination network selected by the business owner.
                   </p>
                 </div>
               </div>

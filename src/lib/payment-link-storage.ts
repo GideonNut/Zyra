@@ -74,12 +74,14 @@ export interface ThirdwebPaymentLink {
   checkoutAmount: string;
   amountAtomic: string;
   destinationToken: {
-    chainId: 8453;
-    address: string;
-    decimals: 6;
-    symbol: "USDC";
-    name: "USD Coin";
+    chainId: number;
+    address?: string;
+    decimals: number;
+    symbol: string;
+    name: string;
   };
+  networkName: string;
+  networkExplorerUrl: string;
   companySlug?: string | null;
   status: "paid" | "unpaid";
   paidAt?: string;

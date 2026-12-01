@@ -45,7 +45,7 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
 
 - **Frontend**: Next.js 15, React 19, TypeScript
 - **UI Components**: shadcn/ui, Tailwind CSS
-- **Crypto Payments**: Stellar (XLM and USDC via Horizon)
+- **Crypto Payments**: Thirdweb cross-chain checkout, with business-selected receiving network and currency; existing Stellar invoices remain supported
 - **Mobile Money**: Paystack API integration
 - **Wallet Connection**: Thirdweb Connect Button
 - **Database**: Firebase Firestore

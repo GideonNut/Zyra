@@ -16,12 +16,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { useState, useEffect } from "react";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
-import { StellarAssetCode, toStroops } from "@/lib/stellar";
 import { useActiveAccount } from "thirdweb/react";
+import { THIRDWEB_PAYMENT_NETWORKS } from "@/lib/thirdweb-payment-options";
 import {
   getPaystackPublicKey,
-  getStellarReceiver,
-  hasCryptoPaymentConfiguration,
   hasMobileMoneyPaymentConfiguration,
 } from "@/lib/payment-methods";
 
@@ -52,7 +50,7 @@ const formSchema = z.object({
     message: "Amount must be a valid number",
   }),
   currency: z.enum(["GHS", "USD", "CRYPTO"]).default("GHS"),
-  paymentMethod: z.enum(["mobile_money", "card", "crypto", "thirdweb_crypto", "cash"]).default("mobile_money"),
+  paymentMethod: z.enum(["mobile_money", "card", "thirdweb_crypto", "cash"]).default("mobile_money"),
   email: z.string().email("Enter a valid email address").or(z.literal("")).optional(),
   skipPayment: z.boolean().optional().default(false),
   description: z.string().optional(),
@@ -75,10 +73,9 @@ const formSchema = z.object({
 
 function paymentMethodsForBrand(brand: Brand | undefined, hasThirdwebWallet: boolean) {
   const mobileMoney = hasMobileMoneyPaymentConfiguration(brand?.payment);
-  const crypto = hasCryptoPaymentConfiguration(brand?.payment);
   const thirdwebCrypto = hasThirdwebWallet;
   const cash = !!brand?.payment?.cashEnabled;
-  return { mobileMoney, crypto, thirdwebCrypto, cash };
+  return { mobileMoney, thirdwebCrypto, cash };
 }
 
 function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantity: number) {
@@ -94,18 +91,14 @@ interface PaymentFormProps {
   onSuccess?: () => void;
 }
 
-interface GlobalSettings {
-  feeRecipient?: string;
-}
-
 export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
-  const [selectedAsset, setSelectedAsset] = useState<StellarAssetCode>("USDC");
-  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "crypto" | "thirdweb_crypto" | "cash">("mobile_money");
+  const [selectedNetworkId, setSelectedNetworkId] = useState<number>(1);
+  const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
+  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "thirdweb_crypto" | "cash">("mobile_money");
   const account = useActiveAccount();
-  const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({});
   
   const form = useForm<FormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -123,35 +116,17 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
     },
   });
 
-  // Load global settings
-  useEffect(() => {
-    async function loadSettings() {
-      try {
-        const res = await fetch('/api/admin/settings');
-        if (res.ok) {
-          const data = await res.json();
-          setGlobalSettings(data);
-        }
-      } catch (error) {
-        console.error('Failed to load global settings:', error);
-      }
-    }
-    loadSettings();
-  }, []);
-
   const {
     mobileMoney: mobileMoneyAvailable,
-    crypto: cryptoAvailable,
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
   } = paymentMethodsForBrand(brand, Boolean(account?.address));
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
-    const available: Array<"mobile_money" | "card" | "crypto" | "thirdweb_crypto"> = [];
+    const available: Array<"mobile_money" | "card" | "thirdweb_crypto"> = [];
     if (mobileMoneyAvailable) available.push("mobile_money");
     if (mobileMoneyAvailable) available.push("card");
-    if (cryptoAvailable) available.push("crypto");
     if (thirdwebCryptoAvailable) available.push("thirdweb_crypto");
     if (available.length === 0) return;
     if (current === "cash" || !available.includes(current)) {
@@ -159,12 +134,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       form.setValue("paymentMethod", next);
       setPaymentMethod(next);
     }
-  }, [mobileMoneyAvailable, cryptoAvailable, thirdwebCryptoAvailable, form]);
+  }, [mobileMoneyAvailable, thirdwebCryptoAvailable, form]);
 
   useEffect(() => {
     if (paymentMethod === "thirdweb_crypto") {
       form.setValue("currency", "CRYPTO");
-    } else if (paymentMethod !== "crypto" && form.getValues("currency") === "CRYPTO") {
+    } else if (form.getValues("currency") === "CRYPTO") {
       form.setValue("currency", "GHS");
     }
   }, [paymentMethod, form]);
@@ -256,12 +231,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       }
       if (values.paymentMethod === "thirdweb_crypto") {
         if (!account?.address) {
-          alert("Connect your Thirdweb wallet before creating a Base crypto invoice");
+          alert("Connect your Thirdweb wallet before creating a crypto invoice");
           return;
         }
 
         if (values.currency !== "CRYPTO") {
-          alert("Thirdweb crypto invoices must be priced in USDC");
+          alert("Choose the receive currency before creating this crypto invoice");
           return;
         }
 
@@ -273,6 +248,8 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             description: values.description || undefined,
             amount: values.amount,
             seller: account.address,
+            chainId: selectedNetworkId,
+            currencySymbol: selectedReceiveCurrency,
             companySlug: slug,
           }),
         });
@@ -285,68 +262,6 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         const data = await response.json();
         setPaymentLink(data.link);
         window.open(data.link, "_blank");
-      } else if (values.paymentMethod === "crypto") {
-        const receiver = getStellarReceiver(brand?.payment);
-        if (!receiver) {
-          alert("This company has no Stellar receiving address configured");
-          setIsCreating(false);
-          return;
-        }
-
-        const baseAmount = parseFloat(values.amount);
-        const feePercentage = 0.03;
-        const feeAmount = baseAmount * feePercentage;
-        const includesPlatformFee = Boolean(globalSettings?.feeRecipient);
-        const totalAmount = includesPlatformFee ? baseAmount + feeAmount : baseAmount;
-
-        const baseAmountInStroops = toStroops(baseAmount);
-        const feeAmountInStroops = toStroops(feeAmount);
-        const totalAmountInStroops = includesPlatformFee
-          ? (BigInt(baseAmountInStroops) + BigInt(feeAmountInStroops)).toString()
-          : baseAmountInStroops;
-
-        const response = await fetch('/api/create-payment-link', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            title: values.customerName,
-            description: values.description || undefined,
-            companySlug: slug,
-            asset: selectedAsset,
-            intent: {
-              receiver,
-              amount: totalAmountInStroops,
-            },
-            metadata: {
-              originalAmount: baseAmount,
-              feeAmount: feeAmount,
-              feePercentage: 3,
-              totalAmount: totalAmount,
-            },
-            feeBreakdown: includesPlatformFee
-              ? {
-                  baseAmountWei: baseAmountInStroops,
-                  feeAmountWei: feeAmountInStroops,
-                  feePercentage: 3,
-                }
-              : undefined,
-          }),
-        });
-
-        if (!response.ok) {
-          throw new Error('Failed to create payment link');
-        }
-
-        const data = await response.json();
-        setPaymentLink(data.link);
-
-        // Open QR code page in new tab
-        if (data.id) {
-          const qrUrl = `/${data.id}`;
-          window.open(qrUrl, '_blank');
-        }
       } else {
         const shouldSkipPayment = Boolean(brand?.payment?.skipPayments) && values.paymentMethod === "mobile_money";
         const isCash = values.paymentMethod === "cash";
@@ -502,27 +417,16 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant={
-                          field.value === "crypto" || field.value === "thirdweb_crypto"
-                            ? "default"
-                            : "outline"
-                        }
-                        disabled={!cryptoAvailable && !thirdwebCryptoAvailable}
+                        variant={field.value === "thirdweb_crypto" ? "default" : "outline"}
+                        disabled={!thirdwebCryptoAvailable}
                         onClick={() => {
-                          const method = thirdwebCryptoAvailable ? "thirdweb_crypto" : "crypto";
-                          field.onChange(method);
-                          setPaymentMethod(method);
-                          if (method === "thirdweb_crypto") {
-                            form.setValue("currency", "CRYPTO");
-                            form.setValue("selectedItems", []);
-                          }
+                          field.onChange("thirdweb_crypto");
+                          setPaymentMethod("thirdweb_crypto");
+                          form.setValue("currency", "CRYPTO");
+                          form.setValue("selectedItems", []);
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={
-                          !cryptoAvailable && !thirdwebCryptoAvailable
-                            ? "Connect a Thirdweb wallet or configure a Stellar receiver"
-                            : undefined
-                        }
+                        title={!thirdwebCryptoAvailable ? "Connect your Thirdweb wallet to create crypto invoices" : undefined}
                       >
                         Crypto
                       </Button>
@@ -558,9 +462,9 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 </FormItem>
               )}
             />
-            {(!mobileMoneyAvailable && !cryptoAvailable && !thirdwebCryptoAvailable) && (
+            {(!mobileMoneyAvailable && !thirdwebCryptoAvailable) && (
               <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Connect a Thirdweb wallet, or add a Stellar receiver or Paystack public key in brand payment settings.
+                Connect a Thirdweb wallet for crypto invoices or configure a Paystack public key for MoMo and card payments.
               </p>
             )}
 
@@ -596,32 +500,27 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               />
             )}
 
-            <FormField
-              control={form.control}
-              name="currency"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Currency</FormLabel>
-                  <FormControl>
-                    <select
-                      {...field}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {paymentMethod === "thirdweb_crypto" ? (
-                        <option value="CRYPTO">USDC on Base</option>
-                      ) : (
-                        <>
-                          <option value="GHS">GHS - Ghana Cedi</option>
-                          <option value="USD">USD - US Dollar</option>
-                          {paymentMethod === "crypto" && <option value="CRYPTO">Crypto</option>}
-                        </>
-                      )}
-                    </select>
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {paymentMethod !== "thirdweb_crypto" && (
+              <FormField
+                control={form.control}
+                name="currency"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Currency</FormLabel>
+                    <FormControl>
+                      <select
+                        {...field}
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="GHS">GHS - Ghana Cedi</option>
+                        <option value="USD">USD - US Dollar</option>
+                      </select>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
 
             <FormField
               control={form.control}
@@ -637,20 +536,46 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               )}
             />
 
-            {paymentMethod === "crypto" && (
-              <FormItem>
-                <FormLabel>Stellar Asset</FormLabel>
-                <FormControl>
-                  <select
-                    value={selectedAsset}
-                    onChange={(e) => setSelectedAsset(e.target.value as StellarAssetCode)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <option value="USDC">USDC — USD Coin on Stellar</option>
-                    <option value="XLM">XLM — Stellar Lumens</option>
-                  </select>
-                </FormControl>
-              </FormItem>
+            {paymentMethod === "thirdweb_crypto" && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormItem>
+                  <FormLabel>Receive on network</FormLabel>
+                  <FormControl>
+                    <select
+                      value={selectedNetworkId}
+                      onChange={(event) => {
+                        const chainId = Number(event.target.value);
+                        setSelectedNetworkId(chainId);
+                        const network = THIRDWEB_PAYMENT_NETWORKS.find(({ chain }) => chain.id === chainId);
+                        if (network && !network.currencies.some(({ symbol }) => symbol === selectedReceiveCurrency)) {
+                          setSelectedReceiveCurrency(network.currencies[0].symbol);
+                        }
+                      }}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    >
+                      {THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
+                        <option key={chain.id} value={chain.id}>{name}</option>
+                      ))}
+                    </select>
+                  </FormControl>
+                </FormItem>
+                <FormItem>
+                  <FormLabel>Receive currency</FormLabel>
+                  <FormControl>
+                    <select
+                      value={selectedReceiveCurrency}
+                      onChange={(event) => setSelectedReceiveCurrency(event.target.value)}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    >
+                      {THIRDWEB_PAYMENT_NETWORKS
+                        .find(({ chain }) => chain.id === selectedNetworkId)?.currencies
+                        .map(({ symbol, name }) => (
+                          <option key={symbol} value={symbol}>{symbol} — {name}</option>
+                        ))}
+                    </select>
+                  </FormControl>
+                </FormItem>
+              </div>
             )}
 
             {brand?.inventory?.enabled && paymentMethod !== "thirdweb_crypto" && (
@@ -860,7 +785,11 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 name="amount"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Amount</FormLabel>
+                    <FormLabel>
+                      {paymentMethod === "thirdweb_crypto"
+                        ? `Amount to receive (${selectedReceiveCurrency})`
+                        : "Amount"}
+                    </FormLabel>
                     <FormControl>
                       <Input 
                         placeholder="0.1" 
@@ -877,7 +806,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             )}
             {paymentMethod === "thirdweb_crypto" && (
               <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Base invoices are priced in USDC. Inventory selection is skipped for this invoice; enter the amount in USDC above.
+                Inventory selection is skipped for crypto invoices. Enter the amount in the selected receive currency above.
               </p>
             )}
 
@@ -897,35 +826,10 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 </p>
               </div>
             )}
-            {paymentMethod === "crypto" && form.watch("amount") && globalSettings.feeRecipient && (
-              <div className="bg-muted/50 border border-border rounded-lg p-4 space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Base Amount:</span>
-                  <span className="font-medium">{form.watch("amount")}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Transaction Fee (3%):</span>
-                  <span className="font-medium text-orange-500">+{(parseFloat((form.watch("amount") || "0").toString()) * 0.03).toFixed(4)}</span>
-                </div>
-                <div className="border-t border-border pt-2 flex justify-between">
-                  <span className="font-semibold">Total to Charge:</span>
-                  <span className="font-semibold text-lg">{(parseFloat((form.watch("amount") || "0").toString()) * 1.03).toFixed(4)}</span>
-                </div>
-                <p className="text-xs text-muted-foreground pt-1">
-                  The customer pays this total in a single crypto payment; the invoice shows the fee as a separate line for clarity.
-                </p>
-              </div>
-            )}
-            {paymentMethod === "crypto" && form.watch("amount") && !globalSettings.feeRecipient && (
-              <p className="text-xs text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Set the Master Fee Recipient in the admin panel to collect the 3% Zyra processing fee on-chain. Until then, invoices use a single payment for the amount you enter above.
-              </p>
-            )}
-
             <Button
               type="submit"
               className="w-full"
-              disabled={isCreating || (!mobileMoneyAvailable && !cryptoAvailable && !thirdwebCryptoAvailable)}
+              disabled={isCreating || (!mobileMoneyAvailable && !thirdwebCryptoAvailable)}
             >
               {isCreating ? (
                 <>

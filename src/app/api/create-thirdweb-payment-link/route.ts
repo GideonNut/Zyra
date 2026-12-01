@@ -1,30 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getBrandBySlug } from "@/lib/brand-storage";
 import { saveThirdwebPaymentLink } from "@/lib/payment-link-storage";
+import { getThirdwebCurrency, getThirdwebNetwork } from "@/lib/thirdweb-payment-options";
 
-const BASE_USDC_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-
-function toUsdcAtomic(amount: string): string | null {
-  if (!/^\d+(?:\.\d{1,6})?$/.test(amount)) return null;
+function toTokenAtomic(amount: string, decimals: number): string | null {
+  const fractionDigits = decimals;
+  if (!/^\d+(?:\.\d+)?$/.test(amount)) return null;
   const [whole, fraction = ""] = amount.split(".");
-  const atomic = BigInt(`${whole}${fraction.padEnd(6, "0")}`);
+  if (fraction.length > fractionDigits) return null;
+  const atomic = BigInt(`${whole}${fraction.padEnd(fractionDigits, "0")}`);
   return atomic > BigInt(0) ? atomic.toString() : null;
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { title, description, amount, seller, companySlug } = body as {
+    const { title, description, amount, seller, companySlug, chainId, currencySymbol } = body as {
       title?: string;
       description?: string;
       amount?: string;
       seller?: string;
       companySlug?: string;
+      chainId?: number;
+      currencySymbol?: string;
     };
 
-    if (!title?.trim() || typeof amount !== "string" || !seller) {
+    if (!title?.trim() || typeof amount !== "string" || !seller ||
+        typeof chainId !== "number" || typeof currencySymbol !== "string") {
       return NextResponse.json(
-        { error: "title, amount, and seller are required" },
+        { error: "title, amount, seller, chainId, and currencySymbol are required" },
         { status: 400 }
       );
     }
@@ -33,10 +37,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "seller must be an EVM address" }, { status: 400 });
     }
 
-    const amountAtomic = toUsdcAtomic(amount);
+    const network = getThirdwebNetwork(chainId);
+    const currency = getThirdwebCurrency(chainId, currencySymbol);
+    if (!network || !currency) {
+      return NextResponse.json({ error: "Unsupported receiving network or currency" }, { status: 400 });
+    }
+
+    const amountAtomic = toTokenAtomic(amount, currency.decimals);
     if (!amountAtomic) {
       return NextResponse.json(
-        { error: "amount must be greater than zero with no more than 6 decimal places" },
+        { error: `amount must be greater than zero with no more than ${currency.decimals} decimal places` },
         { status: 400 }
       );
     }
@@ -60,12 +70,14 @@ export async function POST(request: NextRequest) {
       amount: amountAtomic,
       checkoutAmount: amount,
       amountAtomic,
+      networkName: network.name,
+      networkExplorerUrl: network.explorerUrl,
       destinationToken: {
-        chainId: 8453,
-        address: BASE_USDC_ADDRESS,
-        decimals: 6,
-        symbol: "USDC",
-        name: "USD Coin",
+        chainId: network.chain.id,
+        ...(currency.address ? { address: currency.address } : {}),
+        decimals: currency.decimals,
+        symbol: currency.symbol,
+        name: currency.name,
       },
       companySlug: companySlug ?? null,
       status: "unpaid",
