@@ -76,7 +76,7 @@ const formSchema = z.object({
 function paymentMethodsForBrand(brand: Brand | undefined, hasThirdwebWallet: boolean) {
   const mobileMoney = hasMobileMoneyPaymentConfiguration(brand?.payment);
   const crypto = hasCryptoPaymentConfiguration(brand?.payment);
-  const thirdwebCrypto = hasThirdwebWallet && !brand?.inventory?.enabled;
+  const thirdwebCrypto = hasThirdwebWallet;
   const cash = !!brand?.payment?.cashEnabled;
   return { mobileMoney, crypto, thirdwebCrypto, cash };
 }
@@ -238,7 +238,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
     setIsCreating(true);
     try {
       // Validate inventory items if inventory is enabled
-      if (brand?.inventory?.enabled) {
+      if (brand?.inventory?.enabled && values.paymentMethod !== "thirdweb_crypto") {
         const hasItems = values.selectedItems && values.selectedItems.length > 0;
         if (!hasItems) {
           alert("Please select at least one item from inventory");
@@ -503,14 +503,28 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant={field.value === "crypto" ? "default" : "outline"}
-                        disabled={!cryptoAvailable}
+                        variant={
+                          field.value === "crypto" ||
+                          (field.value === "thirdweb_crypto" && !cryptoAvailable)
+                            ? "default"
+                            : "outline"
+                        }
+                        disabled={!cryptoAvailable && !thirdwebCryptoAvailable}
                         onClick={() => {
-                          field.onChange("crypto");
-                          setPaymentMethod("crypto");
+                          const method = cryptoAvailable ? "crypto" : "thirdweb_crypto";
+                          field.onChange(method);
+                          setPaymentMethod(method);
+                          if (method === "thirdweb_crypto") {
+                            form.setValue("currency", "CRYPTO");
+                            form.setValue("selectedItems", []);
+                          }
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={!cryptoAvailable ? "Configure a Stellar receiver for this brand or set the platform default" : undefined}
+                        title={
+                          !cryptoAvailable && !thirdwebCryptoAvailable
+                            ? "Connect a Thirdweb wallet or configure a Stellar receiver"
+                            : undefined
+                        }
                       >
                         Crypto
                       </Button>
@@ -522,15 +536,10 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                           field.onChange("thirdweb_crypto");
                           setPaymentMethod("thirdweb_crypto");
                           form.setValue("currency", "CRYPTO");
+                          form.setValue("selectedItems", []);
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={
-                          brand?.inventory?.enabled
-                            ? "Base checkout requires a fixed USDC amount; use Stellar or disable inventory pricing"
-                            : !account?.address
-                              ? "Connect your Thirdweb wallet to use Base checkout"
-                              : undefined
-                        }
+                        title={!account?.address ? "Connect your Thirdweb wallet to use Base checkout" : undefined}
                       >
                         EVM Crypto (Base)
                       </Button>
@@ -581,7 +590,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             />
             {(!mobileMoneyAvailable && !cryptoAvailable && !thirdwebCryptoAvailable && !cashAvailable) && (
               <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Add a Stellar receiver or Paystack public key in brand payment settings, or configure the platform-wide default.
+                Connect a Thirdweb wallet, or add a Stellar receiver or Paystack public key in brand payment settings.
               </p>
             )}
 
@@ -628,10 +637,15 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       {...field}
                       className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <option value="GHS">GHS - Ghana Cedi</option>
-                      <option value="USD">USD - US Dollar</option>
-                      {paymentMethod === "crypto" && <option value="CRYPTO">Crypto</option>}
-                      {paymentMethod === "thirdweb_crypto" && <option value="CRYPTO">USDC on Base</option>}
+                      {paymentMethod === "thirdweb_crypto" ? (
+                        <option value="CRYPTO">USDC on Base</option>
+                      ) : (
+                        <>
+                          <option value="GHS">GHS - Ghana Cedi</option>
+                          <option value="USD">USD - US Dollar</option>
+                          {paymentMethod === "crypto" && <option value="CRYPTO">Crypto</option>}
+                        </>
+                      )}
                     </select>
                   </FormControl>
                   <FormMessage />
@@ -669,7 +683,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               </FormItem>
             )}
 
-            {brand?.inventory?.enabled && (
+            {brand?.inventory?.enabled && paymentMethod !== "thirdweb_crypto" && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-medium">Select Items from Inventory</h4>
@@ -866,7 +880,11 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               </div>
             )}
 
-            {(!brand?.inventory?.enabled || form.watch("selectedItems")?.length === 0) && (
+            {(
+              paymentMethod === "thirdweb_crypto" ||
+              !brand?.inventory?.enabled ||
+              form.watch("selectedItems")?.length === 0
+            ) && (
               <FormField
                 control={form.control}
                 name="amount"
@@ -886,6 +904,11 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                   </FormItem>
                 )}
               />
+            )}
+            {paymentMethod === "thirdweb_crypto" && (
+              <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
+                Base invoices are priced in USDC. Inventory selection is skipped for this invoice; enter the amount in USDC above.
+              </p>
             )}
 
             {paymentMethod === "cash" && cashAvailable && (
