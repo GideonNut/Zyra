@@ -89,7 +89,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Error creating Thirdweb payment link:", error);
     return NextResponse.json(
-      { error: "Failed to create Thirdweb payment link" },
+      {
+        error: "Could not save the crypto invoice. Check Firebase Admin credentials and Firestore write permissions.",
+      },
       { status: 500 }
     );
   }

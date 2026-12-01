@@ -95,6 +95,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [selectedNetworkId, setSelectedNetworkId] = useState<number>(1);
   const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
   const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "thirdweb_crypto" | "cash">("mobile_money");
@@ -210,6 +211,8 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
 
   async function onSubmit(values: FormValues) {
     setIsCreating(true);
+    setSubmissionError(null);
+    setPaymentLink(null);
     try {
       // Validate inventory items if inventory is enabled
       if (brand?.inventory?.enabled && values.paymentMethod !== "thirdweb_crypto") {
@@ -358,7 +361,9 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       }
     } catch (error) {
       console.error('Error processing payment:', error);
-      alert('Failed to process payment');
+      setSubmissionError(
+        error instanceof Error ? error.message : "Unable to create the invoice. Please try again."
+      );
     } finally {
       setIsCreating(false);
     }
@@ -834,7 +839,9 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               {isCreating ? (
                 <>
                   <Spinner size="sm" className="mr-2" />
-                  {paymentMethod === "cash"
+                  {paymentMethod === "thirdweb_crypto"
+                    ? "Creating invoice..."
+                    : paymentMethod === "cash"
                     ? "Recording..."
                     : paymentMethod === "mobile_money" && brand?.payment?.skipPayments
                       ? "Recording..."
@@ -856,6 +863,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                 "Create Invoice"
               )}
             </Button>
+
+            {submissionError && (
+              <p role="alert" className="text-sm text-destructive">
+                {submissionError}
+              </p>
+            )}
 
             {paymentLink && (
               <div className="mt-4 p-4 bg-green-950/50 border border-green-800 rounded-lg">
