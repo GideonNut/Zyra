@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { saveCompanyCryptoInvoice } from "@/lib/crypto-invoice-storage";
 import { savePaymentLinkMeta, saveStellarPaymentLink } from "@/lib/payment-link-storage";
 import { getBrandBySlug } from "@/lib/brand-storage";
+import { hasCryptoPaymentConfiguration } from "@/lib/payment-methods";
 import {
   buildSep7PayUri,
   destinationTokenFromAsset,
@@ -50,8 +51,7 @@ export async function POST(request: NextRequest) {
 
     if (companySlug) {
       const brand = await getBrandBySlug(companySlug);
-      const cryptoEnabled =
-        !!brand?.payment?.cryptoEnabled && !!brand?.payment?.receiver;
+      const cryptoEnabled = hasCryptoPaymentConfiguration(brand?.payment);
       if (!cryptoEnabled) {
         return NextResponse.json(
           { error: "Crypto payments are not enabled for this company" },

@@ -17,6 +17,10 @@ import { Input } from "@/components/ui/input";
 import { useState, useEffect } from "react";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
 import { StellarAssetCode, toStroops } from "@/lib/stellar";
+import {
+  hasCryptoPaymentConfiguration,
+  hasMobileMoneyPaymentConfiguration,
+} from "@/lib/payment-methods";
 
 // Extend Window interface for Paystack
 declare global {
@@ -57,10 +61,8 @@ const formSchema = z.object({
 });
 
 function paymentMethodsForBrand(brand: Brand | undefined) {
-  const mobileMoney =
-    !!brand?.payment?.mobileMoneyEnabled && !!brand?.payment?.paystackPublicKey;
-  const crypto =
-    !!brand?.payment?.cryptoEnabled && !!brand?.payment?.receiver;
+  const mobileMoney = hasMobileMoneyPaymentConfiguration(brand?.payment);
+  const crypto = hasCryptoPaymentConfiguration(brand?.payment);
   const cash = !!brand?.payment?.cashEnabled;
   return { mobileMoney, crypto, cash };
 }

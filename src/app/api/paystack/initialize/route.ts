@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { saveCompanyInvoice } from '@/lib/company-invoice-storage';
 import { getBrandBySlug } from '@/lib/brand-storage';
+import { hasMobileMoneyPaymentConfiguration } from '@/lib/payment-methods';
 
 export async function POST(request: NextRequest) {
   try {
@@ -79,8 +80,7 @@ export async function POST(request: NextRequest) {
 
     if (companySlug) {
       const brand = await getBrandBySlug(companySlug);
-      const mobileMoneyEnabled =
-        !!brand?.payment?.mobileMoneyEnabled && !!brand?.payment?.paystackPublicKey;
+      const mobileMoneyEnabled = hasMobileMoneyPaymentConfiguration(brand?.payment);
       if (!mobileMoneyEnabled) {
         return NextResponse.json(
           { error: 'Mobile money is not enabled for this company' },

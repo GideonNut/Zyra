@@ -11,6 +11,10 @@ import {
 } from "@/components/ui/accordion";
 import * as XLSX from "xlsx";
 import { Upload, FileSpreadsheet, AlertCircle, ArrowLeft } from "lucide-react";
+import {
+  hasCryptoPaymentConfiguration,
+  hasMobileMoneyPaymentConfiguration,
+} from "@/lib/payment-methods";
 
 interface InventoryItem {
   id: string;
@@ -833,45 +837,23 @@ export default function BrandEditorPage() {
             <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
               <p className="text-sm font-medium">Payment methods</p>
               <p className="text-xs text-muted-foreground">
-                Only enabled methods appear at checkout. Configure keys/wallets below before turning each on.
+                Payment methods are enabled automatically when their required account details are configured.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
-                <label htmlFor="brand-payment-mobile-enabled" className="text-sm text-muted-foreground">
-                  Enable Mobile Money
-                  {!brand.payment?.paystackPublicKey && (
-                    <span className="block text-xs text-amber-600 dark:text-amber-500">Add Paystack key first</span>
-                  )}
-                </label>
-                <input
-                  id="brand-payment-mobile-enabled"
-                  type="checkbox"
-                  className="h-4 w-4"
-                  checked={!!brand.payment?.mobileMoneyEnabled}
-                  disabled={!brand.payment?.paystackPublicKey}
-                  onChange={(e) => setBrand({
-                    ...brand,
-                    payment: { ...(brand.payment || {}), mobileMoneyEnabled: e.target.checked }
-                  })}
-                />
+                <span className="text-sm text-muted-foreground">Mobile Money</span>
+                <span className={`text-sm ${hasMobileMoneyPaymentConfiguration(brand.payment) ? "text-green-600" : "text-amber-600 dark:text-amber-500"}`}>
+                  {hasMobileMoneyPaymentConfiguration(brand.payment)
+                    ? "Enabled (Paystack key configured)"
+                    : "Unavailable (add Paystack key)"}
+                </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
-                <label htmlFor="brand-payment-crypto-enabled" className="text-sm text-muted-foreground">
-                  Enable Crypto
-                  {!brand.payment?.receiver && (
-                    <span className="block text-xs text-amber-600 dark:text-amber-500">Add Stellar address first</span>
-                  )}
-                </label>
-                <input
-                  id="brand-payment-crypto-enabled"
-                  type="checkbox"
-                  className="h-4 w-4"
-                  checked={!!brand.payment?.cryptoEnabled}
-                  disabled={!brand.payment?.receiver}
-                  onChange={(e) => setBrand({
-                    ...brand,
-                    payment: { ...(brand.payment || {}), cryptoEnabled: e.target.checked }
-                  })}
-                />
+                <span className="text-sm text-muted-foreground">Crypto</span>
+                <span className={`text-sm ${hasCryptoPaymentConfiguration(brand.payment) ? "text-green-600" : "text-amber-600 dark:text-amber-500"}`}>
+                  {hasCryptoPaymentConfiguration(brand.payment)
+                    ? "Enabled (Stellar address configured)"
+                    : "Unavailable (add Stellar address)"}
+                </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
                 <label htmlFor="brand-payment-cash-enabled" className="text-sm text-muted-foreground">Enable Cash</label>
@@ -896,7 +878,7 @@ export default function BrandEditorPage() {
                   type="checkbox"
                   className="h-4 w-4"
                   checked={!!brand.payment?.skipPayments}
-                  disabled={!brand.payment?.mobileMoneyEnabled}
+                  disabled={!hasMobileMoneyPaymentConfiguration(brand.payment)}
                   onChange={(e) => setBrand({
                     ...brand,
                     payment: { ...(brand.payment || {}), skipPayments: e.target.checked }

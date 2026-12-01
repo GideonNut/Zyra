@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBrandBySlug } from '@/lib/brand-storage';
+import {
+  hasCryptoPaymentConfiguration,
+  hasMobileMoneyPaymentConfiguration,
+} from '@/lib/payment-methods';
 import { getAllCompanyInvoices } from '@/lib/company-invoice-storage';
 import { getAllCompanyCryptoInvoices } from '@/lib/crypto-invoice-storage';
 
@@ -37,8 +41,8 @@ export async function GET(
       totalInvoices: stats.totalInvoices,
       totalRevenue: stats.totalRevenue,
       paymentMethods: {
-        crypto: true, // Assume crypto is always available
-        mobileMoney: !!brand.payment?.paystackPublicKey
+        crypto: hasCryptoPaymentConfiguration(brand.payment),
+        mobileMoney: hasMobileMoneyPaymentConfiguration(brand.payment)
       },
       whatsapp: {
         enabled: !!brand.whatsapp?.enabled
