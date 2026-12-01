@@ -12,6 +12,15 @@ import { Copy, Mail, Phone, Check } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { STELLAR_DECIMALS, explorerAccountUrl, explorerTxUrl } from "@/lib/stellar";
 
+const supportedCryptoTokens = {
+  1: [{ address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", name: "USD Coin", symbol: "USDC" }],
+  10: [{ address: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", name: "USD Coin", symbol: "USDC" }],
+  137: [{ address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", name: "USD Coin", symbol: "USDC" }],
+  8453: [{ address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", name: "USD Coin", symbol: "USDC" }],
+  42161: [{ address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", name: "USD Coin", symbol: "USDC" }],
+  43114: [{ address: "0xB97EF9Ef8734C71904D8002F8b6Bc66d9c48a6E", name: "USD Coin", symbol: "USDC" }],
+};
+
 interface InvoiceBreakdown {
   baseAmountWei: string;
   feeAmountWei: string;
@@ -96,10 +105,9 @@ export default function InvoicePage() {
           }
         }
 
-        const qrSource =
-          data.data?.paymentProvider === "thirdweb"
-            ? undefined
-            : data.data?.stellarPayUri || data.data?.link;
+        const qrSource = data.data?.paymentProvider === "thirdweb"
+          ? data.data?.link
+          : data.data?.stellarPayUri || data.data?.link;
         if (qrSource) {
           const qrDataUrl = await QRCode.toDataURL(qrSource, {
             width: 180,
@@ -426,13 +434,7 @@ export default function InvoicePage() {
                       amount={paymentLink.checkoutAmount || formatAmount(paymentLink.amount, dec)}
                       seller={paymentLink.receiver as `0x${string}`}
                       tokenAddress={paymentLink.destinationToken.address as `0x${string}`}
-                      supportedTokens={{
-                        [base.id]: [{
-                          address: paymentLink.destinationToken.address,
-                          name: "USDC",
-                          symbol: "USDC",
-                        }],
-                      }}
+                      supportedTokens={supportedCryptoTokens}
                       paymentMethods={["crypto"]}
                       name={paymentLink.title}
                       description={paymentLink.description}
@@ -447,6 +449,20 @@ export default function InvoicePage() {
                   )}
                   {paymentError && (
                     <p role="alert" className="text-sm text-destructive">{paymentError}</p>
+                  )}
+                  {!paid && (
+                    <div className="rounded-lg border border-border bg-muted/30 p-4 text-center">
+                      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Scan to open multi-chain crypto checkout
+                      </p>
+                      {qrCodeDataUrl && (
+                        <img
+                          src={qrCodeDataUrl}
+                          alt="QR code to open this crypto invoice"
+                          className="mx-auto h-[180px] w-[180px] rounded bg-white p-2"
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
               ) : (
@@ -509,7 +525,7 @@ export default function InvoicePage() {
               ) : (
                 <p className="text-center text-xs text-muted-foreground">
                   {paymentLink.paymentProvider === "thirdweb"
-                    ? "Complete the checkout above to pay with USDC on Base."
+                    ? "Pay with USDC from Ethereum, Optimism, Polygon, Base, Arbitrum, or Avalanche. The merchant receives USDC on Base."
                     : <>Waiting for a Stellar payment with memo <span className="font-mono">{paymentLink.memo}</span></>}
                 </p>
               )}

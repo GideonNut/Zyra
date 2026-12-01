@@ -64,8 +64,7 @@ export default function PaymentMethodsDoc() {
           <section id="overview">
             <h2 className="text-2xl font-bold mb-3">Overview</h2>
             <p className="text-muted-foreground leading-relaxed">
-              Zyra supports two primary payment methods, each with its own advantages. Understand both to 
-              choose what works best for your business and your customers.
+              Zyra offers three invoice payment options: crypto, mobile money, and card. Mobile money and card payments use Paystack; crypto checkout supports multiple networks through Thirdweb, with Stellar available when configured.
             </p>
           </section>
 
@@ -113,22 +112,20 @@ export default function PaymentMethodsDoc() {
             <h2 className="text-2xl font-bold mb-3">Cryptocurrency Payments</h2>
             <div className="space-y-4">
               <p className="text-muted-foreground leading-relaxed">
-                Accept payments in major cryptocurrencies including Bitcoin, Ethereum, USDC, USDT, and many others. 
-                Crypto payments are perfect for international transactions and tech-savvy customers.
+                Crypto invoices can be paid with USDC from Ethereum, Optimism, Polygon, Base, Arbitrum, or Avalanche through Thirdweb. The merchant receives USDC on Base. Stellar XLM and USDC payments are also available when a Stellar receiver is configured.
               </p>
 
               <div className="bg-muted/30 p-6 rounded-lg border border-border/50 space-y-4">
                 <div>
-                  <h4 className="font-semibold mb-2">Supported Cryptocurrencies</h4>
+                  <h4 className="font-semibold mb-2">Supported Crypto Networks</h4>
                   <ul className="grid grid-cols-2 gap-2 text-sm text-muted-foreground">
-                    <li>✓ Bitcoin (BTC)</li>
-                    <li>✓ Ethereum (ETH)</li>
-                    <li>✓ USD Coin (USDC)</li>
-                    <li>✓ Tether (USDT)</li>
-                    <li>✓ Polygon (MATIC)</li>
-                    <li>✓ Binance Coin (BNB)</li>
-                    <li>✓ Solana (SOL)</li>
-                    <li>✓ Avalanche (AVAX)</li>
+                    <li>✓ Ethereum</li>
+                    <li>✓ Optimism</li>
+                    <li>✓ Polygon</li>
+                    <li>✓ Base</li>
+                    <li>✓ Arbitrum</li>
+                    <li>✓ Avalanche</li>
+                    <li>✓ Stellar (when configured)</li>
                   </ul>
                 </div>
 
@@ -146,8 +143,7 @@ export default function PaymentMethodsDoc() {
                 <div className="border-t border-border/50 pt-4">
                   <h4 className="font-semibold mb-2">How It Works</h4>
                   <p className="text-sm text-muted-foreground">
-                    Your invoice includes a QR code and wallet address. The customer scans the QR code or copies the 
-                    address to send cryptocurrency. Zyra automatically confirms receipt when the blockchain transaction completes.
+                    The crypto invoice includes a QR code that opens its checkout page. Customers choose a supported network and pay with USDC; Thirdweb bridges payment to Base, where Zyra verifies settlement to the merchant.
                   </p>
                 </div>
               </div>
