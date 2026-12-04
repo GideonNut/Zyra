@@ -112,7 +112,7 @@ export default function PaymentMethodsDoc() {
             <h2 className="text-2xl font-bold mb-3">Cryptocurrency Payments</h2>
             <div className="space-y-4">
               <p className="text-muted-foreground leading-relaxed">
-                Business owners can choose Ethereum, Optimism, Polygon, Base, Arbitrum, or Avalanche as the receiving network, then choose that network&apos;s USDC or native currency. Thirdweb checkout lets customers pay with the tokens available to their wallet and completes any required cross-chain steps to the invoice&apos;s selected destination.
+                Business owners can choose Ethereum, Optimism, Polygon, Base, Arbitrum, Avalanche, or Stellar as the receiving network. EVM networks accept USDC or their native currency; Stellar accepts USDC or XLM. Thirdweb checkout handles EVM invoices, while Stellar invoices include a payment URI and memo for Stellar wallets.
               </p>
 
               <div className="bg-muted/30 p-6 rounded-lg border border-border/50 space-y-4">
@@ -125,6 +125,7 @@ export default function PaymentMethodsDoc() {
                     <li>✓ Base — USDC or ETH</li>
                     <li>✓ Arbitrum — USDC or ETH</li>
                     <li>✓ Avalanche — USDC or AVAX</li>
+                    <li>✓ Stellar — USDC or XLM</li>
                   </ul>
                 </div>
 
@@ -142,7 +143,7 @@ export default function PaymentMethodsDoc() {
                 <div className="border-t border-border/50 pt-4">
                   <h4 className="font-semibold mb-2">How It Works</h4>
                   <p className="text-sm text-muted-foreground">
-                    The crypto invoice includes a QR code that opens its Thirdweb checkout. Customers connect a wallet, choose an available source token, and Thirdweb executes required approvals, swaps, cross-chain transfers, and completion tracking. Zyra verifies settlement on the destination network selected by the business owner.
+                    EVM crypto invoices open Thirdweb checkout, where customers connect a wallet and pay with an available source token. Stellar invoices include a payment URI and memo; customers can scan the QR code with a Stellar wallet. Zyra verifies settlement on the selected network.
                   </p>
                 </div>
               </div>

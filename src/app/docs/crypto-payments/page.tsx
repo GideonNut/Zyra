@@ -79,11 +79,11 @@ export default function CryptoPaymentsDoc() {
 
               <Card className="bg-muted/20 border-border/50">
                 <CardHeader>
-                  <CardTitle className="text-lg">Stablecoins (USDC, USDT)</CardTitle>
+                  <CardTitle className="text-lg">USDC</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-muted-foreground">
-                    Tied to fiat currency value, reducing volatility. Great for businesses that want crypto benefits without price fluctuation.
+                    Circle USD Coin on Stellar is tied to the US dollar, reducing volatility for businesses that want crypto payments without the same price fluctuations as XLM.
                   </p>
                 </CardContent>
               </Card>

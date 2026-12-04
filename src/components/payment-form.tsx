@@ -18,7 +18,9 @@ import { useState, useEffect } from "react";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
 import { useActiveAccount } from "thirdweb/react";
 import { THIRDWEB_PAYMENT_NETWORKS } from "@/lib/thirdweb-payment-options";
+import { getStellarAssets, toStroops } from "@/lib/stellar";
 import {
+  getStellarReceiver,
   getPaystackPublicKey,
   hasMobileMoneyPaymentConfiguration,
 } from "@/lib/payment-methods";
@@ -71,9 +73,13 @@ const formSchema = z.object({
   }
 });
 
-function paymentMethodsForBrand(brand: Brand | undefined, hasThirdwebWallet: boolean) {
+function paymentMethodsForBrand(
+  brand: Brand | undefined,
+  hasThirdwebWallet: boolean,
+  hasStellarReceiver: boolean
+) {
   const mobileMoney = hasMobileMoneyPaymentConfiguration(brand?.payment);
-  const thirdwebCrypto = hasThirdwebWallet;
+  const thirdwebCrypto = hasThirdwebWallet || hasStellarReceiver;
   const cash = !!brand?.payment?.cashEnabled;
   return { mobileMoney, thirdwebCrypto, cash };
 }
@@ -96,7 +102,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
-  const [selectedNetworkId, setSelectedNetworkId] = useState<number>(1);
+  const [selectedNetworkId, setSelectedNetworkId] = useState<number | "stellar">(1);
   const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
   const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "thirdweb_crypto" | "cash">("mobile_money");
   const account = useActiveAccount();
@@ -121,7 +127,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
     mobileMoney: mobileMoneyAvailable,
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
-  } = paymentMethodsForBrand(brand, Boolean(account?.address));
+  } = paymentMethodsForBrand(brand, Boolean(account?.address), Boolean(getStellarReceiver(brand?.payment)));
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
@@ -233,38 +239,79 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         }
       }
       if (values.paymentMethod === "thirdweb_crypto") {
-        if (!account?.address) {
-          alert("Connect your Thirdweb wallet before creating a crypto invoice");
-          return;
+        if (selectedNetworkId === "stellar") {
+          const receiver = getStellarReceiver(brand?.payment);
+          if (!receiver) {
+            throw new Error("Configure a Stellar receiver address before creating a Stellar invoice");
+          }
+          const asset = getStellarAssets().find(({ code }) => code === selectedReceiveCurrency)?.code;
+          if (!asset) {
+            throw new Error("Choose a supported Stellar asset");
+          }
+          const amount = values.amount.trim();
+          const amountValue = Number(amount);
+          const fractionalDigits = amount.split(".")[1]?.length ?? 0;
+          if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(amount) || amountValue <= 0 || fractionalDigits > 7) {
+            throw new Error("Enter a Stellar invoice amount greater than zero with up to 7 decimal places");
+          }
+
+          const response = await fetch("/api/create-payment-link", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: values.customerName,
+              description: values.description || undefined,
+              intent: {
+                receiver,
+                amount: toStroops(values.amount),
+              },
+              asset,
+              companySlug: slug,
+            }),
+          });
+
+          if (!response.ok) {
+            const result = await response.json().catch(() => null);
+            throw new Error(result?.error || "Failed to create Stellar invoice");
+          }
+
+          const data = await response.json();
+          setPaymentLink(data.link);
+          window.open(data.link, "_blank");
+        } else {
+          if (!account?.address) {
+            alert("Connect your Thirdweb wallet before creating a crypto invoice");
+            return;
+          }
+
+          if (values.currency !== "CRYPTO") {
+            alert("Choose the receive currency before creating this crypto invoice");
+            return;
+          }
+
+          const response = await fetch("/api/create-thirdweb-payment-link", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: values.customerName,
+              description: values.description || undefined,
+              amount: values.amount,
+              seller: account.address,
+              chainId: selectedNetworkId,
+              currencySymbol: selectedReceiveCurrency,
+              companySlug: slug,
+            }),
+          });
+
+          if (!response.ok) {
+            const result = await response.json().catch(() => null);
+            throw new Error(result?.error || "Failed to create Thirdweb invoice");
+          }
+
+          const data = await response.json();
+          setPaymentLink(data.link);
+          window.open(data.link, "_blank");
         }
-
-        if (values.currency !== "CRYPTO") {
-          alert("Choose the receive currency before creating this crypto invoice");
-          return;
-        }
-
-        const response = await fetch("/api/create-thirdweb-payment-link", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: values.customerName,
-            description: values.description || undefined,
-            amount: values.amount,
-            seller: account.address,
-            chainId: selectedNetworkId,
-            currencySymbol: selectedReceiveCurrency,
-            companySlug: slug,
-          }),
-        });
-
-        if (!response.ok) {
-          const result = await response.json().catch(() => null);
-          throw new Error(result?.error || "Failed to create Thirdweb invoice");
-        }
-
-        const data = await response.json();
-        setPaymentLink(data.link);
-        window.open(data.link, "_blank");
       } else {
         const shouldSkipPayment = Boolean(brand?.payment?.skipPayments) && values.paymentMethod === "mobile_money";
         const isCash = values.paymentMethod === "cash";
@@ -427,11 +474,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                         onClick={() => {
                           field.onChange("thirdweb_crypto");
                           setPaymentMethod("thirdweb_crypto");
+                          if (!account?.address) setSelectedNetworkId("stellar");
                           form.setValue("currency", "CRYPTO");
                           form.setValue("selectedItems", []);
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={!thirdwebCryptoAvailable ? "Connect your Thirdweb wallet to create crypto invoices" : undefined}
+                        title={!thirdwebCryptoAvailable ? "Connect a Thirdweb wallet or configure a Stellar receiver to create crypto invoices" : undefined}
                       >
                         Crypto
                       </Button>
@@ -469,7 +517,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             />
             {(!mobileMoneyAvailable && !thirdwebCryptoAvailable) && (
               <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Connect a Thirdweb wallet for crypto invoices or configure a Paystack public key for MoMo and card payments.
+                Connect a Thirdweb wallet or configure a Stellar receiver for crypto invoices, or configure a Paystack public key for MoMo and card payments.
               </p>
             )}
 
@@ -549,11 +597,19 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                     <select
                       value={selectedNetworkId}
                       onChange={(event) => {
-                        const chainId = Number(event.target.value);
-                        setSelectedNetworkId(chainId);
-                        const network = THIRDWEB_PAYMENT_NETWORKS.find(({ chain }) => chain.id === chainId);
-                        if (network && !network.currencies.some(({ symbol }) => symbol === selectedReceiveCurrency)) {
-                          setSelectedReceiveCurrency(network.currencies[0].symbol);
+                        const networkValue = event.target.value;
+                        if (networkValue === "stellar") {
+                          setSelectedNetworkId("stellar");
+                          if (!getStellarAssets().some(({ code }) => code === selectedReceiveCurrency)) {
+                            setSelectedReceiveCurrency("XLM");
+                          }
+                        } else {
+                          const chainId = Number(networkValue);
+                          setSelectedNetworkId(chainId);
+                          const network = THIRDWEB_PAYMENT_NETWORKS.find(({ chain }) => chain.id === chainId);
+                          if (network && !network.currencies.some(({ symbol }) => symbol === selectedReceiveCurrency)) {
+                            setSelectedReceiveCurrency(network.currencies[0].symbol);
+                          }
                         }
                       }}
                       className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -561,6 +617,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       {THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
                         <option key={chain.id} value={chain.id}>{name}</option>
                       ))}
+                      <option value="stellar" disabled={!getStellarReceiver(brand?.payment)}>Stellar</option>
                     </select>
                   </FormControl>
                 </FormItem>
@@ -572,11 +629,15 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       onChange={(event) => setSelectedReceiveCurrency(event.target.value)}
                       className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                     >
-                      {THIRDWEB_PAYMENT_NETWORKS
-                        .find(({ chain }) => chain.id === selectedNetworkId)?.currencies
-                        .map(({ symbol, name }) => (
-                          <option key={symbol} value={symbol}>{symbol} — {name}</option>
-                        ))}
+                      {selectedNetworkId === "stellar"
+                        ? getStellarAssets().map(({ code, name }) => (
+                            <option key={code} value={code}>{code} — {name}</option>
+                          ))
+                        : THIRDWEB_PAYMENT_NETWORKS
+                            .find(({ chain }) => chain.id === selectedNetworkId)?.currencies
+                            .map(({ symbol, name }) => (
+                              <option key={symbol} value={symbol}>{symbol} — {name}</option>
+                            ))}
                     </select>
                   </FormControl>
                 </FormItem>
@@ -858,7 +919,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
               ) : paymentMethod === "card" ? (
                 "Pay by Card"
               ) : paymentMethod === "thirdweb_crypto" ? (
-                "Create Multi-chain Crypto Invoice"
+                "Create Invoice"
               ) : (
                 "Create Invoice"
               )}
