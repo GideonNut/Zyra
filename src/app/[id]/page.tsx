@@ -60,6 +60,7 @@ export default function InvoicePage() {
   const [paid, setPaid] = useState(false);
   const [stellarTxHash, setStellarTxHash] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [showThirdwebCheckout, setShowThirdwebCheckout] = useState(false);
 
   useEffect(() => {
     const fetchPaymentLink = async () => {
@@ -99,7 +100,7 @@ export default function InvoicePage() {
         }
 
         const qrSource = data.data?.paymentProvider === "thirdweb"
-          ? data.data?.link
+          ? null
           : data.data?.stellarPayUri || data.data?.link;
         if (qrSource) {
           const qrDataUrl = await QRCode.toDataURL(qrSource, {
@@ -426,23 +427,36 @@ export default function InvoicePage() {
                       {paymentLink.destinationToken.symbol} received on {paymentLink.networkName || "selected network"}
                     </p>
                   ) : invoiceNetwork ? (
-                    <CheckoutWidget
-                      client={client}
-                      chain={invoiceNetwork.chain}
-                      amount={paymentLink.checkoutAmount || formatAmount(paymentLink.amount, dec)}
-                      seller={paymentLink.receiver as `0x${string}`}
-                      tokenAddress={paymentLink.destinationToken.address as `0x${string}` | undefined}
-                      paymentMethods={["crypto"]}
-                      name={paymentLink.title}
-                      description={paymentLink.description}
-                      purchaseData={{
-                        paymentLinkId: paymentLink.id,
-                        companySlug: paymentLink.companySlug,
-                      }}
-                      onSuccess={({ statuses }) => void handleThirdwebSuccess(statuses)}
-                      onError={(error) => setPaymentError(error.message)}
-                      showThirdwebBranding
-                    />
+                    <>
+                      {!showThirdwebCheckout && (
+                        <Button
+                          type="button"
+                          onClick={() => setShowThirdwebCheckout(true)}
+                          className="w-full"
+                        >
+                          Pay with crypto
+                        </Button>
+                      )}
+                      {showThirdwebCheckout && (
+                        <CheckoutWidget
+                          client={client}
+                          chain={invoiceNetwork.chain}
+                          amount={paymentLink.checkoutAmount || formatAmount(paymentLink.amount, dec)}
+                          seller={paymentLink.receiver as `0x${string}`}
+                          tokenAddress={paymentLink.destinationToken.address as `0x${string}` | undefined}
+                          paymentMethods={["crypto"]}
+                          name={paymentLink.title}
+                          description={paymentLink.description}
+                          purchaseData={{
+                            paymentLinkId: paymentLink.id,
+                            companySlug: paymentLink.companySlug,
+                          }}
+                          onSuccess={({ statuses }) => void handleThirdwebSuccess(statuses)}
+                          onError={(error) => setPaymentError(error.message)}
+                          showThirdwebBranding
+                        />
+                      )}
+                    </>
                   ) : (
                     <p role="alert" className="text-sm text-destructive">
                       This invoice uses an unsupported receiving network.
@@ -450,20 +464,6 @@ export default function InvoicePage() {
                   )}
                   {paymentError && (
                     <p role="alert" className="text-sm text-destructive">{paymentError}</p>
-                  )}
-                  {!paid && (
-                    <div className="rounded-lg border border-border bg-muted/30 p-4 text-center">
-                      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Scan to open multi-chain crypto checkout
-                      </p>
-                      {qrCodeDataUrl && (
-                        <img
-                          src={qrCodeDataUrl}
-                          alt="QR code to open this crypto invoice"
-                          className="mx-auto h-[180px] w-[180px] rounded bg-white p-2"
-                        />
-                      )}
-                    </div>
                   )}
                 </div>
               ) : (
