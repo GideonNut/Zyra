@@ -1,6 +1,6 @@
 import { Contract, Keypair, rpc, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { getHorizonUrl, getNetworkPassphrase, getUsdcIssuer } from "../stellar";
-import { baseUnits, DESTINATION, FINALITY, FORWARDER, live, matchesOrder, Order, SOURCE } from "./protocol";
+import { baseUnits, decodeCircleBytes, DESTINATION, FINALITY, FORWARDER, live, matchesOrder, Order, SOURCE } from "./protocol";
 
 const iris = live ? "https://iris-api.circle.com" : "https://iris-api-sandbox.circle.com";
 const network = live ? "public" : "testnet";
@@ -51,19 +51,23 @@ export async function preflight(order: Order) {
 }
 
 export async function prepareMint(order: Order, hash: string) {
-  const response = await fetch(`${iris}/v2/messages/${SOURCE}?transactionHash=${hash}`,
+  const response = await fetch(`${iris}/v2/messages/${SOURCE}?transactionHash=${hash.toLowerCase()}`,
     { cache: "no-store", signal: AbortSignal.timeout(10000) });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Circle unavailable");
   const { messages } = await response.json();
   for (const item of messages ?? []) {
-    if (item.status !== "complete" || !/^0x([0-9a-f]{2})+$/i.test(item.attestation)) continue;
-    const bytes = Buffer.from(item.message.slice(2), "hex");
-    if (!matchesOrder(bytes, order)) continue;
+    if (item?.status !== "complete") continue;
+    const bytes = decodeCircleBytes(item.message);
+    const attestation = decodeCircleBytes(item.attestation);
+    if (!bytes || !attestation || !matchesOrder(bytes, order)) continue;
     const { server, signer } = relayer();
+    // Recovery may run on a different deployment long after preflight.
+    const chain = await server.getNetwork();
+    if (chain.passphrase !== getNetworkPassphrase(network)) throw new Error("Stellar network mismatch");
     const source = await server.getAccount(signer.publicKey());
     const operation = new Contract(FORWARDER).call("mint_and_forward",
-      xdr.ScVal.scvBytes(bytes), xdr.ScVal.scvBytes(Buffer.from(item.attestation.slice(2), "hex")));
+      xdr.ScVal.scvBytes(bytes), xdr.ScVal.scvBytes(attestation));
     const tx = new TransactionBuilder(source, { fee: "1000", networkPassphrase: getNetworkPassphrase(network) })
       .addOperation(operation).setTimeout(120).build();
     const prepared = await server.prepareTransaction(tx);

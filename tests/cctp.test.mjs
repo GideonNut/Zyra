@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { StrKey } from "@stellar/stellar-sdk";
-import { baseUnits, hook, matchesOrder, live } from "../src/lib/cctp/protocol.ts";
+import { baseUnits, decodeCircleBytes, hook, matchesOrder, live } from "../src/lib/cctp/protocol.ts";
 
 const order = {
   id: "stl_invoice_1",
@@ -39,6 +39,12 @@ test("verify the full Circle V2 message before relaying", () => {
     message.set(StrKey.decodeContract("CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ"), offset);
   }
   assert.ok(matchesOrder(message, order));
+  const payer = "0x" + "ab".repeat(20);
+  assert.equal(matchesOrder(message, { ...order, payer }), false);
+  message.write(payer.slice(2), 260, "hex");
+  assert.ok(matchesOrder(message, { ...order, payer }));
+  assert.equal(matchesOrder(message, { ...order, payer: "0x" + "ff".repeat(20) }), false);
+  assert.equal(matchesOrder(message, { ...order, payer: "" }), false);
   assert.equal(matchesOrder(message, {...order, id: "stl_invoice_2"}), false);
   assert.equal(matchesOrder(message.subarray(0, 100), order), false);
   for (const offset of [0,4,8,44,76,108,140,147,148,152,184,216,280,312,376,410]) {
@@ -46,4 +52,11 @@ test("verify the full Circle V2 message before relaying", () => {
     changed[offset] ^= offset === 147 ? 16 : 1;
     assert.equal(matchesOrder(changed, order), false, "modified byte " + offset);
   }
+});
+
+test("Circle hex fields reject truncation, trailing garbage and missing values", () => {
+  for (const value of [null, undefined, 12, "0x", "abcd", "0xabc", "0xabzz", "0x00 "]) {
+    assert.equal(decodeCircleBytes(value), null);
+  }
+  assert.deepEqual(decodeCircleBytes("0x00Ab"), Buffer.from([0, 171]));
 });

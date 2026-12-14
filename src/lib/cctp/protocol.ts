@@ -28,7 +28,7 @@ export function hook(receiver: string, invoice: string) {
   return Buffer.concat([header, Buffer.from(receiver), Buffer.from((live ? "zyra:public:" : "zyra:test:") + invoice)]);
 }
 
-export type Order = { id: string; receiver: string; amount: string };
+export type Order = { id: string; receiver: string; amount: string; payer?: string };
 
 // Check the signed message itself. The Stellar contracts verify Circle's signatures
 // and enforce nonce uniqueness when mint_and_forward executes.
@@ -49,6 +49,16 @@ export function matchesOrder(message: Buffer, order: Order) {
     word(152).equals(evm(USDC)) &&
     word(184).equals(forwarderBytes) &&
     BigInt("0x" + word(216).toString("hex")) === baseUnits(order.amount) &&
+    // Circle V2 messageSender is 100 bytes into the burn body. Historical
+    // jobs created before payment intents may lack a recorded Base payer.
+    (order.payer === undefined || (/^0x[0-9a-f]{40}$/i.test(order.payer) &&
+      word(248).equals(evm(order.payer)))) &&
     word(280).equals(Buffer.alloc(32)) && word(312).equals(Buffer.alloc(32)) &&
     message.subarray(376).equals(tag);
+}
+
+// Buffer.from(hex) silently truncates malformed input. Reject the entire field.
+export function decodeCircleBytes(value: unknown) {
+  if (typeof value !== "string" || !/^0x(?:[0-9a-f]{2})+$/i.test(value)) return null;
+  return Buffer.from(value.slice(2), "hex");
 }

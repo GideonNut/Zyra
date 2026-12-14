@@ -61,7 +61,7 @@ async function advance(job: Pending, deadline: number) {
       const current = (await tx.get(ref)).data();
       if (current?.state !== "confirming" || current.attempt !== job.attempt) return;
       if (result.hash) {
-        const next = { id: job.id, receiver: job.receiver, amount: job.amount, hash: result.hash,
+        const next = { id: job.id, receiver: job.receiver, amount: job.amount, payer: job.payer, hash: result.hash,
           pending: true, state: "attesting", created: current.created };
         tx.set(ref, next);
         return next;
