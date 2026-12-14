@@ -1,5 +1,6 @@
 "use client";
 
+import { nextBatch, validReference } from "@/lib/settlement-refs";
 import { ConnectButton } from "@/components/connect-button";
 import { DisconnectButton } from "@/components/disconnect-button";
 import { PaymentForm } from "@/components/payment-form";
@@ -238,6 +239,51 @@ export default function Home() {
       setLoading(false);
     }
   }, [account?.address, slug, brand?.payment?.receiver, fetchMobileMoneyInvoices]);
+
+  const invoiceRefs = useMemo(() => [...new Set([
+    ...paymentLinks.map(link => link.id),
+    ...mobileMoneyInvoices.map(invoice => invoice.reference),
+  ].filter(validReference))], [paymentLinks, mobileMoneyInvoices]);
+
+  useEffect(() => {
+    if (!account?.address || !invoiceRefs.length) return;
+    const unpaid = new Set(paymentLinks.filter(link =>
+      link.status !== "paid" && link.destinationToken?.symbol === "USDC"
+    ).map(link => link.id));
+    let refs = invoiceRefs;
+    let offset = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const controller = new AbortController();
+    async function resume() {
+      const batch = nextBatch(refs, offset);
+      try {
+        const response = await fetch("/api/payments/resume", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refs: batch, watch: batch.filter(id => unpaid.has(id)) }),
+          signal: controller.signal,
+        });
+        if (response.ok) {
+          const { paid, done }: { paid: string[]; done: string[] } = await response.json();
+          if (controller.signal.aborted) return;
+          if (paid.length) setPaymentLinks(previous => {
+            if (!previous.some(link => paid.includes(link.id) && link.status !== "paid")) return previous;
+            return previous.map(link => paid.includes(link.id) ? { ...link, status: "paid" } : link);
+          });
+          const finished = new Set(done);
+          refs = refs.filter(ref => !finished.has(ref));
+          offset += batch.filter(ref => !finished.has(ref)).length;
+        } else {
+          offset += batch.length;
+        }
+      } catch {
+        offset += batch.length;
+      }
+      if (offset >= refs.length) offset = 0;
+      if (refs.length && !controller.signal.aborted) timer = setTimeout(resume, 7000);
+    }
+    void resume();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [account?.address, slug, invoiceRefs, paymentLinks]);
 
   const getPaymentStatus = useCallback((linkId: string) => {
     const link = paymentLinks.find((p) => p.id === linkId);

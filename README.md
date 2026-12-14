@@ -77,7 +77,7 @@ FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccoun
 # Stellar
 NEXT_PUBLIC_STELLAR_NETWORK=testnet
 STELLAR_RECORDER_SECRET=S...
-NEXT_PUBLIC_STELLAR_RECEIVER=G...
+# Configure each merchant’s receiving address in their brand settings.
 
 # Thirdweb (dashboard login)
 NEXT_PUBLIC_THIRDWEB_CLIENT_ID=your_thirdweb_client_id
@@ -113,3 +113,54 @@ This will verify that your Firebase configuration is correct. See [HOW_TO_TEST_F
 - **On-chain registry**: Payment records submitted to Stellar via Horizon
 
 Built with modern web technologies for secure, fast, and reliable payment processing.
+
+## Payment workers on Vercel
+
+Checkout resumes registered CCTP burns every seven seconds. The connected
+dashboard checks its loaded invoices immediately and rotates through batches of
+ten every seven seconds. It refreshes paid status when the server confirms a
+mint. Proof requests also resume due registry writes. Stellar signing stays server-side.
+Browser calls only wake existing records by invoice reference. Treat references
+as public and restrict Firestore writes to the backend.
+
+Vercel Hobby runs the protected recovery endpoint once a day in production
+during the 03:00 UTC hour. Recovery processes up to ten jobs per queue per run.
+With no open clients, multiple stages or a backlog can take several days.
+
+After USDC approval and before requesting the burn signature, checkout simulates
+the burn and reserves the invoice in Firestore. Only the reserving tab receives
+the attempt token. Keep the CCTP collections private. The browser submits the
+broadcast hash immediately and saves a local copy for retries. A wallet rejection
+can release an unsubmitted reservation. Ambiguous disconnects leave it pending.
+
+If the hash is missing, workers scan Circle DepositForBurn events in 200-block
+pages from the reservation block through the next 900 Base blocks (about 30
+minutes). Later runs search that historical interval even after the browser closes.
+The backend checks the sender, chain, exact invoice calldata and successful
+receipt before fetching Circle's attestation. This supports direct calls to
+TokenMessengerV2. Do not sign a stale wallet prompt. For delayed broadcasts
+outside the scan window, check the original transaction before retrying payment.
+The reservation prevents competing checkout prompts but cannot stop independent
+on-chain transfers or prove ownership of the supplied payer address.
+
+Use Hobby for personal, non-commercial testing only.
+
+1. Set a random server-only `CRON_SECRET` in Vercel Production before deploying.
+   Generate it with `openssl rand -hex 32` and store it securely. Vercel Cron
+   sends it as a bearer token. Never commit it.
+2. Configure Firebase Admin and restrict client writes to worker collections.
+   For Base Sepolia to Stellar Testnet, set `NEXT_PUBLIC_STELLAR_NETWORK=testnet`,
+   `CCTP_ENABLED=true`, `NEXT_PUBLIC_CCTP_ENABLED=true` and the funded
+   `CCTP_TESTNET_RELAYER_SECRET`. Only the demo needs `CCTP_TESTNET_RECEIVER`.
+   The Testnet invoice contract needs its original `ZYRA_TESTNET_REGISTRY_SECRET`
+   and stable `ZYRA_TESTNET_REGISTRY_HMAC`. Keep keys server-only.
+3. Redeploy and check the Vercel Cron and function logs for
+   `GET /api/cron/payments` before enabling checkout. A 204 means the scheduler ran,
+   including when queues are disabled or busy. Check pending records and retry
+   logs for individual outcomes. A 401 indicates failed authorization. A 503
+   indicates a worker failure. The next scheduled call retries pending work.
+
+Each queue processes up to ten records per call and stops taking new work
+after 35 seconds. A Firestore lease in `paymentWorkerLeases` prevents overlap
+and expires after 90 seconds if the function is interrupted. Settlement may take
+multiple runs. Local `pnpm dev` polls every 15 seconds outside Vercel.

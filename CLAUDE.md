@@ -16,7 +16,6 @@ Required environment variables:
 Stellar:
 - `NEXT_PUBLIC_STELLAR_NETWORK` - `testnet` (default) or `public`
 - `STELLAR_RECORDER_SECRET` - Funded Stellar secret key used to write registry transactions
-- `NEXT_PUBLIC_STELLAR_RECEIVER` - Optional default merchant Stellar address
 
 ## Development Guidelines
 - Crypto invoices settle on Stellar (XLM and Circle USDC). Use helpers in `src/lib/stellar.ts` rather than EVM chain IDs.

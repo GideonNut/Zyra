@@ -6,7 +6,7 @@ interface BrandPaymentConfiguration {
 export function getStellarReceiver(
   payment: BrandPaymentConfiguration | undefined
 ): string | undefined {
-  return payment?.receiver || process.env.NEXT_PUBLIC_STELLAR_RECEIVER || undefined;
+  return payment?.receiver?.trim() || undefined;
 }
 
 export function getPaystackPublicKey(

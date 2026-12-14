@@ -1,3 +1,4 @@
+import { cryptoTerms, stage } from "./invoice-registry/queue";
 import type { Query } from "firebase-admin/firestore";
 import { getFirestoreInstance, COLLECTIONS } from './firestore';
 
@@ -91,7 +92,10 @@ export interface ThirdwebPaymentLink {
 
 export async function saveThirdwebPaymentLink(link: ThirdwebPaymentLink): Promise<void> {
   const db = getFirestoreInstance();
-  await db.collection(COLLECTIONS.THIRDWEB_PAYMENT_LINKS).doc(link.id).set(link);
+  const batch = db.batch();
+  batch.create(db.collection(COLLECTIONS.THIRDWEB_PAYMENT_LINKS).doc(link.id), link);
+  stage(batch, cryptoTerms(link));
+  await batch.commit();
 }
 
 export async function getThirdwebPaymentLink(id: string): Promise<ThirdwebPaymentLink | null> {
@@ -144,6 +148,7 @@ export async function markThirdwebPaymentLinkPaid(
       throw new Error("Transaction has already been applied to another invoice");
     }
 
+    stage(transaction, cryptoTerms(link), transactionHash.toLowerCase());
     transaction.update(ref, {
       status: "paid",
       paidAt: new Date().toISOString(),
@@ -165,7 +170,10 @@ export async function deleteThirdwebPaymentLink(id: string, companySlug?: string
 
 export async function saveStellarPaymentLink(link: StellarPaymentLink): Promise<void> {
   const db = getFirestoreInstance();
-  await db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS).doc(link.id).set(link);
+  const batch = db.batch();
+  batch.create(db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS).doc(link.id), link);
+  stage(batch, cryptoTerms(link));
+  await batch.commit();
 }
 
 export async function getStellarPaymentLink(id: string): Promise<StellarPaymentLink | null> {
@@ -197,14 +205,20 @@ export async function listStellarPaymentLinks(opts: {
 }
 
 export async function markStellarPaymentLinkPaid(
-  id: string,
+  link: StellarPaymentLink,
   stellarTxHash: string
-): Promise<void> {
+): Promise<boolean> {
   const db = getFirestoreInstance();
-  await db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS).doc(id).update({
-    status: "paid",
-    paidAt: new Date().toISOString(),
-    stellarTxHash,
+  const ref = db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS).doc(link.id);
+  return db.runTransaction(async tx => {
+    const current = (await tx.get(ref)).data();
+    if (!current || current.status !== "unpaid" || current.receiver !== link.receiver ||
+        current.memo !== link.memo || current.amount !== link.amount || current.asset !== link.asset) {
+      return false;
+    }
+    tx.update(ref, { status: "paid", paidAt: new Date().toISOString(), stellarTxHash });
+    stage(tx, cryptoTerms(link), stellarTxHash);
+    return true;
   });
 }
 

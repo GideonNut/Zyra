@@ -1,5 +1,7 @@
 "use client";
 
+import { InvoiceProof } from "@/components/invoice-proof";
+
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Check, X } from 'lucide-react';
@@ -68,6 +70,7 @@ function PaymentCallbackContent() {
         </CardHeader>
         <CardContent className="text-center space-y-4">
           <p className="text-muted-foreground">{message}</p>
+          {status === "success" && <InvoiceProof reference={searchParams.get("reference") || ""} paid />}
           <Button 
             onClick={() => window.close()} 
             className="w-full"

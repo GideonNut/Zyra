@@ -39,7 +39,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ paid: false });
     }
 
-    await markStellarPaymentLinkPaid(id, match.hash);
+    if (!await markStellarPaymentLinkPaid(link, match.hash)) {
+      const latest = await getStellarPaymentLink(id);
+      return NextResponse.json({ paid: latest?.status === "paid", stellarTxHash: latest?.stellarTxHash });
+    }
     await updateCryptoInvoiceStatus(id, "paid", new Date().toISOString());
 
     const referenceHash = generateCryptoReferenceHash(

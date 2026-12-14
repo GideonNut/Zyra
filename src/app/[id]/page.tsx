@@ -1,8 +1,12 @@
 "use client";
 
+import { InvoiceProof } from "@/components/invoice-proof";
+
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { CctpCheckout } from "@/components/cctp-checkout";
+import { getUsdcIssuer } from "@/lib/stellar";
 import { CheckoutWidget } from "thirdweb/react";
 import { client } from "@/lib/constants";
 import { getThirdwebNetwork } from "@/lib/thirdweb-payment-options";
@@ -57,6 +61,7 @@ export default function InvoicePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tokenPrice, setTokenPrice] = useState<number | undefined>(undefined);
+  const [cctpPending, setCctpPending] = useState(false);
   const [paid, setPaid] = useState(false);
   const [stellarTxHash, setStellarTxHash] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -420,6 +425,14 @@ export default function InvoicePage() {
                 </div>
               )}
 
+              {!paid && process.env.NEXT_PUBLIC_CCTP_ENABLED === "true" &&
+                !paymentLink.paymentProvider && paymentLink.asset === "USDC" &&
+                paymentLink.destinationToken.address === getUsdcIssuer() &&
+                /^[1-9]\d*0$/.test(paymentLink.amount) && (
+                  <CctpCheckout key={paymentLink.id} id={paymentLink.id}
+                    amount={paymentLink.amount} receiver={paymentLink.receiver} onPending={setCctpPending} />
+                )}
+
               {paymentLink.paymentProvider === "thirdweb" ? (
                 <div className="space-y-3">
                   {paid ? (
@@ -466,7 +479,7 @@ export default function InvoicePage() {
                     <p role="alert" className="text-sm text-destructive">{paymentError}</p>
                   )}
                 </div>
-              ) : (
+              ) : paid || cctpPending ? null : (
               <div className="flex justify-center">
                 <div className="bg-gradient-to-br from-muted to-muted/80 p-8 rounded-2xl border-2 border-primary/30 shadow-2xl">
                   <div className="text-center mb-4">
@@ -509,6 +522,7 @@ export default function InvoicePage() {
                 <div className="w-16 h-1 bg-primary mx-auto rounded-full mt-2"></div>
               </div>
 
+              <InvoiceProof key={paymentLink.id} reference={paymentLink.id} paid={paid} />
               {paid ? (
                 <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-center space-y-2">
                   <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">

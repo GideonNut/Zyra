@@ -43,7 +43,6 @@ Every payment (mobile money or crypto) is recorded on Stellar via Horizon. A fun
 ```env
 NEXT_PUBLIC_STELLAR_NETWORK=testnet
 STELLAR_RECORDER_SECRET=S...
-NEXT_PUBLIC_STELLAR_RECEIVER=G...
 ```
 
 Fund the recorder account with a small amount of XLM so it can pay fees.

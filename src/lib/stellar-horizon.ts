@@ -16,10 +16,9 @@ function server() {
 }
 
 function amountMatches(received: string, expectedStroops: string): boolean {
-  const expected = Number(expectedStroops) / 10 ** STELLAR_DECIMALS;
-  const got = Number(received);
-  if (!Number.isFinite(got) || !Number.isFinite(expected)) return false;
-  return Math.abs(got - expected) < 1 / 10 ** STELLAR_DECIMALS;
+  if (!/^\d+(\.\d{1,7})?$/.test(received) || !/^[1-9]\d*$/.test(expectedStroops)) return false;
+  const [whole, fraction = ""] = received.split(".");
+  return BigInt(whole + fraction.padEnd(STELLAR_DECIMALS, "0")) === BigInt(expectedStroops);
 }
 
 function assetMatches(payment: HorizonPayment, asset: StellarAssetCode): boolean {

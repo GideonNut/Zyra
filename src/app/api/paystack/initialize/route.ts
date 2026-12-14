@@ -1,3 +1,4 @@
+import { issuePaystack } from "@/lib/invoice-registry/paystack";
 import { NextRequest, NextResponse } from 'next/server';
 import { saveCompanyInvoice } from '@/lib/company-invoice-storage';
 import { getBrandBySlug } from '@/lib/brand-storage';
@@ -129,6 +130,10 @@ export async function POST(request: NextRequest) {
     }
 
     const data = await paystackResponse.json();
+    if (!data.status || data.data?.reference !== reference) {
+      return NextResponse.json({ error: "Paystack reference mismatch" }, { status: 502 });
+    }
+    await issuePaystack(reference, amountInKobo, currency, companySlug);
 
     return NextResponse.json({
       reference: reference,
