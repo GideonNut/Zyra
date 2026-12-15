@@ -1,10 +1,11 @@
 "use client";
 
+import { checkGas, currentStep, steps } from "@/lib/cctp/checkout";
 import { missingSessionChain } from "@/lib/cctp/wallet-error";
 import { InvoiceProof } from "@/components/invoice-proof";
 
 import { useEffect, useRef, useState } from "react";
-import { getContract, prepareTransaction, sendAndConfirmTransaction, sendTransaction } from "thirdweb";
+import { estimateGasCost, eth_getBalance, getRpcClient, getContract, prepareTransaction, sendAndConfirmTransaction, sendTransaction } from "thirdweb";
 import { base, baseSepolia } from "thirdweb/chains";
 import { allowance, approve, balanceOf } from "thirdweb/extensions/erc20";
 import { ConnectButton, useActiveAccount, useActiveWallet, useDisconnect } from "thirdweb/react";
@@ -25,8 +26,8 @@ const stages = {
   settled: "USDC received on Stellar",
   review: "Transfer needs review. Keep your transaction reference.",
 };
-type Status = { state: keyof typeof stages; hash?: string; mint?: string };
-type Result = Status | { state: "reserved"; attempt: string; data: string } | { state: "open" | "reverted" } |
+type Status = { state: keyof typeof stages; hash?: string; mint?: string; submitted?: boolean; checkUntil?: number };
+type Result = Status | { state: "reserved"; attempt: string; data: string } | { state: "open" | "reverted" | "expired" } |
   ({ state: "ready"; receiver: string } & Awaited<ReturnType<typeof burnPlan>>);
 
 async function request(id: string, action: string, hash?: string, attempt?: string, payer?: string): Promise<Result> {
@@ -55,9 +56,21 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
   const reservation = useRef<string | undefined>(undefined);
   const [progress, setProgress] = useState("Checking invoice…");
   const [payment, setPayment] = useState<Status>();
+  const [approvedBy, setApprovedBy] = useState<string>();
+  const [needsGas, setNeedsGas] = useState(false);
+  const [retry, setRetry] = useState<"expired" | "reverted">();
+  const [checkedWallet, setCheckedWallet] = useState(false);
+  const paying = useRef(false);
+  const step = currentStep(payment?.state, !!account && approvedBy === account.address);
   const [error, setError] = useState("");
   const key = `cctp:${chain.id}:${id}`;
   const display = amount.padStart(8, "0").replace(/(\d{7})$/, ".$1").replace(/0+$/, "").replace(/\.$/, "");
+
+  useEffect(() => {
+    setNeedsGas(false);
+    setCheckedWallet(false);
+    setApprovedBy(undefined);
+  }, [account?.address]);
 
   useEffect(() => {
     onPending?.(Boolean(payment || progress));
@@ -83,10 +96,12 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
           setPayment(undefined);
           return;
         }
-        if (result.state === "reverted") {
+        if (result.state === "expired" || result.state === "reverted") {
+          reservation.current = undefined;
+          setRetry(result.state);
+          setCheckedWallet(false);
           try { localStorage.removeItem(key); } catch {}
           setPayment(undefined);
-          setError("Base reverted the transfer. You can try again.");
           return;
         }
         if (result.state === "confirming" || "hash" in result) {
@@ -106,7 +121,9 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
   }, [id, key, payment?.hash, payment?.state]);
 
   async function pay() {
-    if (!account || !wallet || progress || payment) return;
+    if (!account || !wallet || progress || payment || paying.current || (retry === "expired" && !checkedWallet)) return;
+    paying.current = true;
+    setNeedsGas(false);
     setError("");
     setProgress("Checking Stellar recipient…");
     try {
@@ -126,18 +143,48 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
         allowance({ contract, owner: account.address, spender: plan.messenger }),
       ]);
       if (balance < amountWei) throw new Error("Insufficient native USDC on " + chain.name + ".");
+      const rpc = getRpcClient({ client, chain });
+      const assertWallet = () => {
+        if (wallet.getAccount()?.address.toLowerCase() !== account.address.toLowerCase() ||
+            wallet.getChain()?.id !== chain.id) throw new Error("Wallet or network changed. Reconnect before paying.");
+      };
+      const checkFee = async (estimate: () => Promise<{ wei: bigint }>) => {
+        setProgress("Checking ETH for gas…");
+        const enough = await checkGas(() => eth_getBalance(rpc, { address: account.address }), estimate)
+          .catch(() => { throw new Error("Could not estimate the network fee. Check the network and try again before signing."); });
+        if (!enough) {
+          setNeedsGas(true);
+          throw new Error(live ? "Add ETH on Base to cover the network fee." :
+            "Add Base Sepolia test ETH to this wallet for gas. You do not need real ETH.");
+        }
+        assertWallet();
+      };
       if (approved < amountWei) {
+        setApprovedBy(undefined);
+        const approval = approve({ contract, spender: plan.messenger, amountWei });
+        await checkFee(() => estimateGasCost({ transaction: approval, from: account.address }));
         setProgress("Approve USDC in your wallet…");
-        await sendAndConfirmTransaction({ account, transaction: approve({ contract, spender: plan.messenger, amountWei }) });
+        await sendAndConfirmTransaction({ account, transaction: approval });
+        if (await allowance({ contract, owner: account.address, spender: plan.messenger }) < amountWei) {
+          throw new Error("USDC approval is not confirmed yet. Check your wallet before trying again.");
+        }
       }
-      setProgress("Registering payment…");
+      setApprovedBy(account.address);
       const transaction = prepareTransaction({ chain, client, to: plan.messenger, data: plan.data });
+      // Approval consumes gas and changes whether the burn can be simulated.
+      await checkFee(() => estimateGasCost({ transaction, from: account.address }));
+      setProgress("Preparing Base burn…");
       const current = await request(id, "intent", undefined, undefined, account.address);
       if (current.state === "confirming" || "hash" in current) return setPayment(current);
-      if (current.state !== "reserved" || current.data !== plan.data) throw new Error("Quote changed. Refresh this page.");
+      if (current.state !== "reserved") throw new Error("Quote changed. Refresh this page.");
       reservation.current = current.attempt;
-      setProgress("Confirm payment in your wallet…");
+      setRetry(undefined);
+      setProgress("Confirm USDC burn in your wallet…");
+      let prompted = false;
       try {
+        if (current.data !== plan.data) throw new Error("Quote changed. Refresh this page.");
+        assertWallet();
+        prompted = true;
         const { transactionHash: hash } = await sendTransaction({ account, transaction });
         // Start a keepalive request synchronously before waiting for React or the receipt.
         void request(id, "submit", hash, current.attempt).catch(() => {});
@@ -147,9 +194,14 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
         }
       } catch (error) {
         const code = (error as { code?: number })?.code;
-        if (code === 4001 || (error as { cause?: { code?: number } })?.cause?.code === 4001) {
-          await request(id, "cancel", undefined, current.attempt);
+        if (!prompted || code === 4001 || (error as { cause?: { code?: number } })?.cause?.code === 4001) {
+          const cancelled = await request(id, "cancel", undefined, current.attempt).catch(() => null);
+          if (cancelled?.state !== "open") {
+            setPayment({ state: "confirming" });
+            return;
+          }
           reservation.current = undefined;
+          if (!prompted) throw error;
           throw new Error("Payment cancelled in your wallet.");
         }
         // An unknown wallet error may occur after broadcast. Do not prompt a second burn.
@@ -162,6 +214,7 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
       }
       setError(err instanceof Error && err.message.length < 140 ? err.message : "Check your wallet and transaction history before retrying.");
     } finally {
+      paying.current = false;
       setProgress("");
     }
   }
@@ -174,17 +227,43 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
         <span>Stellar{!live && " testnet"}</span>
       </div>
       <p className="break-all text-xs text-muted-foreground">Recipient · {receiver}</p>
+      {payment?.state !== "review" && (
+        <ol className="grid grid-cols-2 gap-2 text-xs" aria-label="Payment progress">
+          {steps.map((label, i) => (
+            <li key={label} aria-current={step === i ? "step" : undefined}
+              className={step > i ? "text-emerald-600" : step === i ? "font-semibold" : "text-muted-foreground"}>
+              {step > i ? "✓" : i + 1 + "."} {label}
+            </li>
+          ))}
+        </ol>
+      )}
       {payment ? (
         <div aria-live="polite" className="space-y-3">
           {payment.state === "settled" && <CheckCircle2 className="text-emerald-600" />}
           <p className="font-semibold">{stages[payment.state]}</p>
-          {payment.state === "confirming" && <p className="text-sm">Checking Base for your payment. After broadcast, you can close checkout. If you left the wallet prompt open for 30 minutes, reject it and refresh before trying again.</p>}
+          {payment.state === "confirming" && <p className="text-sm">
+            {payment.hash || payment.submitted
+              ? "Checking the burn transaction. Do not send another payment."
+              : "No burn confirmed yet. Keep this page open and check your wallet. Do not pay again."}
+            {!payment.hash && !payment.submitted && payment.checkUntil &&
+              (Date.now() < payment.checkUntil
+                ? " If the wallet prompt is still open at " + new Date(payment.checkUntil).toLocaleTimeString() + ", reject it and wait for the scan to finish."
+                : " Reject any old wallet prompt. Waiting for the Base scan to finish.")}
+          </p>}
           {payment.hash && <a className="block text-sm underline" href={`https://${live ? "" : "sepolia."}basescan.org/tx/${payment.hash}`}>View Base transfer</a>}
           {payment.mint && <a className="block text-sm underline" href={explorerTxUrl(payment.mint)}>View Stellar transaction</a>}
         </div>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">Standard transfer · Allow about 15–20 minutes. Your wallet shows the ETH network fee before you sign.</p>
+          <p className="text-sm text-muted-foreground">Allow about 15–20 minutes. You need {live ? "Base ETH" : "Base Sepolia test ETH"} for gas. Approval alone does not pay the invoice.</p>
+          {retry === "expired" && <div className="space-y-2 text-sm">
+            <p>No matching burn was found during the 30-minute scan. If your wallet shows a pending or completed burn, do not retry.</p>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={checkedWallet} onChange={event => setCheckedWallet(event.target.checked)} />
+              I closed the old prompt and verified there is no pending or completed burn.
+            </label>
+          </div>}
+          {retry === "reverted" && <p role="status" className="text-sm">The Base burn reverted. You can retry.</p>}
           <ConnectButton client={client} chain={chain} chains={[chain]} wallets={wallets} connectButton={{ label: "Connect wallet or sign in" }} />
           {wallet && wallet === blockedWallet ? (
             <div role="alert" className="space-y-2 text-sm">
@@ -194,10 +273,11 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
                 setBlockedWallet(undefined);
               }}>Disconnect wallet</Button>
             </div>
-          ) : account && <Button className="w-full" disabled={!!progress} onClick={pay}>{progress || `Pay ${display} ${live ? "" : "test "}USDC`}</Button>}
+          ) : account && <Button className="w-full" disabled={!!progress || (retry === "expired" && !checkedWallet)} onClick={pay}>{progress || `${retry ? "Retry" : "Pay"} ${display} ${live ? "" : "test "}USDC`}</Button>}
         </>
       )}
       {id.startsWith("demo_") && payment?.state === "settled" && <InvoiceProof reference={id} paid />}
+      {needsGas && !live && <a className="block text-sm underline" href="https://docs.base.org/base-chain/tools/network-faucets" target="_blank" rel="noopener noreferrer">Get free Base Sepolia ETH</a>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </section>
   );

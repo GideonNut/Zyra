@@ -7,11 +7,11 @@ export const validHash = (s: unknown): s is string => typeof s === "string" && /
 type Plan = { chainId: number; messenger: string; data: string; token: string };
 export type Intent = {
   state: "confirming"; payer: string; startBlock: number; cursor: number;
-  attempt: string; candidate?: string;
+  attempt: string; candidate?: string; created: number;
 };
 type Transaction = { hash: string; chainId: string; from: string; to: string | null; input: string; blockHash: string };
 type Receipt = { transactionHash: string; status: string; blockHash: string; blockNumber: string };
-type Log = { transactionHash: string; removed?: boolean };
+type Log = { transactionHash: string; removed?: boolean; data?: string };
 type Rpc = <T>(method: string, params: unknown[]) => Promise<T>;
 
 export function baseRpc(chainId: number): Rpc {
@@ -51,35 +51,61 @@ export async function verifyBurn(rpc: Rpc, plan: Plan, hash: string, intent?: In
   return receipt.status === "0x1" ? "verified" : "pending";
 }
 
-// Each attempt watches roughly 30 minutes of Base blocks. A later cron still
-// scans the historical window before expiring an abandoned wallet prompt.
+export const recoveryMs = 30 * 60 * 1000;
+const overlap = 12;
+
+// Scan by block number, expire by time. A delayed cron must cover the entire
+// wallet prompt window even when the block cadence changes during checkout.
 export async function recoverBurn(rpc: Rpc, plan: Plan, intent: Intent, deadline: number) {
+  let invalidCandidate = false;
   if (intent.candidate) {
     const state = await verifyBurn(rpc, plan, intent.candidate, intent);
+    invalidCandidate = state === "invalid";
     if (state === "verified") return { hash: intent.candidate };
     if (state === "reverted") return { reverted: true };
   }
   const latest = await head(rpc);
-  const end = intent.startBlock + 900;
+  const expires = intent.created + recoveryMs;
+  const elapsed = Date.now() >= expires;
   let cursor = intent.cursor;
-  for (let page = 0; page < 5 && cursor <= Math.min(latest, end) && Date.now() < deadline; page++) {
-    const to = Math.min(latest, end, cursor + 199);
+  // 200 blocks per request is the public Base RPC limit. Checkpoint progress
+  // when a worker runs out of time so the next poll can continue.
+  for (let page = 0; page < 5 && cursor <= latest && Date.now() < deadline; page++) {
+    const to = Math.min(latest, cursor + 199);
     const logs = await rpc<Log[]>("eth_getLogs", [{
       address: plan.messenger, fromBlock: hex(cursor), toBlock: hex(to),
       topics: [depositTopic, word(plan.token), word(intent.payer)],
     }]);
     if (!Array.isArray(logs)) throw new Error("Invalid Base log response");
     for (const log of logs) {
-      if (log.removed || !validHash(log.transactionHash)) continue;
+      if (log.removed || !validHash(log.transactionHash)) throw new Error("Unstable Base log");
       const state = await verifyBurn(rpc, plan, log.transactionHash, intent);
       if (state === "verified") return { hash: log.transactionHash };
       if (state === "pending") return { cursor };
+      // A sponsored wallet can wrap the call. If its deposit carries the same
+      // padded hook data, require review instead of offering a second burn.
+      const hookTail = plan.data.slice(2 + 8 + 8 * 64 + 64);
+      if (state === "invalid" && hookTail && log.data?.toLowerCase().endsWith(hookTail.toLowerCase())) {
+        return { review: log.transactionHash };
+      }
     }
-    // Revisit the recent tip on subsequent polls to tolerate short reorgs.
-    cursor = Math.max(cursor, Math.min(to + 1, latest - 12));
-    if (to >= latest - 12) break;
+    cursor = Math.max(cursor, Math.min(to + 1, latest - overlap));
+    if (to >= latest - overlap) break;
   }
-  return cursor > end ? { expired: true } : { cursor };
+  if (elapsed && cursor > intent.startBlock && cursor <= latest - overlap && Date.now() < deadline) {
+    const block = await rpc<{ number: string; timestamp: string } | null>(
+      "eth_getBlockByNumber", [hex(cursor - 1), false]);
+    if (!block || Number(block.number) !== cursor - 1 || !/^0x[0-9a-f]+$/i.test(block.timestamp)) {
+      throw new Error("Unverified Base scan boundary");
+    }
+    if (Number(block.timestamp) * 1000 >= expires) {
+      // A wallet may have broadcast a still-pending or relayed transaction.
+      // Never unlock a second burn just because its receipt is slow.
+      if (!intent.candidate) return { expired: true };
+      if (invalidCandidate) return { review: intent.candidate };
+    }
+  }
+  return { cursor };
 }
 
 // The attempt capability is issued only to the browser that reserved the invoice.

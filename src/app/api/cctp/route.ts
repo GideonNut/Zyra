@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { baseRpc, head, intentAction, validHash, verifyBurn } from "@/lib/cctp/recovery";
+import { baseRpc, head, intentAction, recoveryMs, validHash, verifyBurn } from "@/lib/cctp/recovery";
 import { after } from "next/server";
 import { resumePayments } from "@/lib/payment-workers";
 import { getStellarPaymentLink } from "@/lib/payment-link-storage";
@@ -46,7 +46,10 @@ export async function POST(request: Request) {
         if (cancelled) return Response.json({ state: "open" });
       }
       if (!(job.nextCheck > Date.now())) after(() => resumePayments([id], []));
-      return Response.json({ state: "confirming", hash: owns ? job.candidate : undefined });
+      return Response.json({
+        state: "confirming", hash: owns ? job.candidate : undefined,
+        submitted: Boolean(job.candidate), checkUntil: job.created + recoveryMs,
+      });
     }
     if (job && !["expired", "cancelled", "reverted"].includes(job.state)) {
       if (job.pending && !(job.nextCheck > Date.now()) && (action === "status" || action === "submit")) {
@@ -57,7 +60,9 @@ export async function POST(request: Request) {
     if (job?.state === "reverted" && action === "submit" && hash === job.candidate) {
       return Response.json({ state: "reverted" });
     }
-    if (action === "status") return Response.json({ state: "open" });
+    if (action === "status") {
+      return Response.json({ state: job?.state === "expired" || job?.state === "reverted" ? job.state : "open" });
+    }
     const order = await getOrder(id);
     if (!order) return fail("This invoice is unavailable or already paid.", 409);
     const plan = await burnPlan(order);

@@ -4,7 +4,7 @@ import { FieldPath } from "firebase-admin/firestore";
 import { cryptoTerms, stage } from "../invoice-registry/queue";
 import type { StellarPaymentLink } from "../payment-link-storage";
 import { COLLECTIONS, getFirestoreInstance } from "../firestore";
-import { live, Order } from "./protocol";
+import { live, type Order } from "./protocol";
 import { prepareMint, relayer } from "./settle";
 
 export const transfers = () => getFirestoreInstance().collection(live ? "cctpPublic" : "cctpTestnet");
@@ -40,7 +40,7 @@ async function confirmMint(job: Job & { mint: string }) {
 
 type Pending = Job | (Order & Intent);
 
-async function advance(job: Pending, deadline: number) {
+async function advance(job: Pending, deadline: number, drainBacklog = false) {
   // Throttle duplicate browser polls even when the previous lease has finished.
   const claimedPoll = await getFirestoreInstance().runTransaction(async tx => {
     const ref = transfers().doc(job.id);
@@ -56,25 +56,37 @@ async function advance(job: Pending, deadline: number) {
   const ref = transfers().doc(job.id);
   if ("attempt" in job) {
     const plan = await burnPlan(job);
-    const result = await recoverBurn(baseRpc(plan.chainId), plan, job, deadline);
-    const verified = await getFirestoreInstance().runTransaction(async tx => {
-      const current = (await tx.get(ref)).data();
-      if (current?.state !== "confirming" || current.attempt !== job.attempt) return;
-      if (result.hash) {
-        const next = { id: job.id, receiver: job.receiver, amount: job.amount, payer: job.payer, hash: result.hash,
-          pending: true, state: "attesting", created: current.created };
-        tx.set(ref, next);
-        return next;
-      }
-      if (current.candidate !== job.candidate) return;
-      if (result.expired || result.reverted) {
-        tx.update(ref, { pending: false, state: result.reverted ? "reverted" : "expired" });
-      } else if (result.cursor !== current.cursor) {
-        tx.update(ref, { cursor: result.cursor });
-      }
-    });
-    if (!verified || Date.now() >= deadline) return;
-    return settle(verified);
+    const rpc = baseRpc(plan.chainId);
+    // The daily cron can catch up multiple batches. Commit each contiguous
+    // range independently so a timeout cannot erase earlier progress.
+    let cursor = job.cursor;
+    for (let batch = 0; batch < (drainBacklog ? 10 : 1) && Date.now() < deadline; batch++) {
+      const result = await recoverBurn(rpc, plan, { ...job, cursor }, deadline);
+      const verified = await getFirestoreInstance().runTransaction(async tx => {
+        const current = (await tx.get(ref)).data();
+        if (current?.state !== "confirming" || current.attempt !== job.attempt) return;
+        if (result.hash) {
+          const next = { id: job.id, receiver: job.receiver, amount: job.amount, payer: job.payer, hash: result.hash,
+            pending: true, state: "attesting", created: current.created };
+          tx.set(ref, next);
+          return next;
+        }
+        if (current.candidate !== job.candidate) return;
+        if (result.review) {
+          tx.update(ref, { pending: false, state: "review", hash: result.review });
+        } else if (result.expired || result.reverted) {
+          tx.update(ref, { pending: false, state: result.reverted ? "reverted" : "expired" });
+        } else if (result.cursor !== undefined && result.cursor > current.cursor) {
+          tx.update(ref, { cursor: result.cursor });
+          return { cursor: result.cursor };
+        }
+      });
+      if (!verified || Date.now() >= deadline) return;
+      if (!("cursor" in verified)) return settle(verified);
+      if (verified.cursor - cursor < 1000) return;
+      cursor = verified.cursor;
+    }
+    return;
   }
   return settle(job);
 }
@@ -135,7 +147,7 @@ export async function drain(deadline: number, cursor?: string) {
     if (Date.now() >= deadline) return last ?? cursor;
     last = doc.id;
     try {
-      await advance(doc.data() as Pending, deadline);
+      await advance(doc.data() as Pending, deadline, true);
     } catch {
       console.warn("CCTP settlement pending retry", doc.id);
     }

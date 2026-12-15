@@ -127,6 +127,10 @@ Vercel Hobby runs the protected recovery endpoint once a day in production
 during the 03:00 UTC hour. Recovery processes up to ten jobs per queue per run.
 With no open clients, multiple stages or a backlog can take several days.
 
+Checkout checks native ETH against the estimated fee before approval and
+again before the burn. The direct payment path requires ETH even when a wallet
+offers to sponsor approval. An approval alone does not transfer USDC.
+
 After USDC approval and before requesting the burn signature, checkout simulates
 the burn and reserves the invoice in Firestore. Only the reserving tab receives
 the attempt token. Keep the CCTP collections private. The browser submits the
@@ -134,8 +138,12 @@ broadcast hash immediately and saves a local copy for retries. A wallet rejectio
 can release an unsubmitted reservation. Ambiguous disconnects leave it pending.
 
 If the hash is missing, workers scan Circle DepositForBurn events in 200-block
-pages from the reservation block through the next 900 Base blocks (about 30
-minutes). Later runs search that historical interval even after the browser closes.
+pages from the reservation block. A missing-hash attempt can expire only after
+30 minutes of wall time and a scan through a block timestamp at or beyond that
+cutoff, leaving 12 recent blocks for reorgs. Workers checkpoint the scan cursor.
+A submitted hash awaiting a receipt stays pending. Ambiguous wrapped burns
+with matching hook data require review. After expiry, verify the wallet history
+and reject any old prompt before retrying.
 The backend checks the sender, chain, exact invoice calldata and successful
 receipt before fetching Circle's attestation. This supports direct calls to
 TokenMessengerV2. Do not sign a stale wallet prompt. For delayed broadcasts
