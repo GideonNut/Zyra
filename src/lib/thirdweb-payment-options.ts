@@ -2,6 +2,7 @@ import {
   arbitrum,
   avalanche,
   base,
+  celo,
   ethereum,
   optimism,
   polygon,
@@ -42,6 +43,15 @@ export const THIRDWEB_PAYMENT_NETWORKS = [
     currencies: [
       { symbol: "USDC", name: "USD Coin", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
       { symbol: "ETH", name: "Ether", address: undefined, decimals: 18 },
+    ],
+  },
+  {
+    chain: celo,
+    name: "Celo Mainnet",
+    explorerUrl: "https://celoscan.io",
+    currencies: [
+      { symbol: "USDC", name: "USD Coin", address: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C", decimals: 6 },
+      { symbol: "CELO", name: "Celo", address: undefined, decimals: 18 },
     ],
   },
   {

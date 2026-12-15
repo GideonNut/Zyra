@@ -1,8 +1,10 @@
+import { isAdmin, loginRequired } from "@/lib/admin-session";
 import { NextResponse } from 'next/server';
 import { getFirestoreInstance, COLLECTIONS } from '@/lib/firestore';
 import { saveBrand } from '@/lib/brand-storage';
 
-export async function GET() {
+export async function POST() {
+  if (!await isAdmin()) return loginRequired();
   try {
     const db = getFirestoreInstance();
     

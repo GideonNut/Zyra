@@ -3,9 +3,10 @@
 import { nextBatch, validReference } from "@/lib/settlement-refs";
 import { ConnectButton } from "@/components/connect-button";
 import { DisconnectButton } from "@/components/disconnect-button";
+import { MerchantWalletNotice, useMerchantWallet } from "@/components/merchant-wallet";
 import { PaymentForm } from "@/components/payment-form";
 import { useActiveAccount } from "thirdweb/react";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STELLAR_DECIMALS } from "@/lib/stellar";
 import { getStellarReceiver } from "@/lib/payment-methods";
 import {
@@ -130,6 +131,10 @@ export default function Home() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
   const { brand, slug } = useBrand();
+  const merchantWallet = useMerchantWallet(
+    slug && !brand ? undefined : account, slug, slug ? getStellarReceiver(brand?.payment) : undefined
+  );
+  const stellarReceiver = merchantWallet.address;
   const isMainAppExperience = !slug;
   const [filters, setFilters] = useState<FilterState>({
     search: "",
@@ -163,29 +168,21 @@ export default function Home() {
     }
   }, [slug]);
 
-  useEffect(() => {
-    if (!account?.address) {
-      setPaymentLinks([]);
-      setPayments([]);
-      setMobileMoneyInvoices([]);
-      return;
-    }
-
-    void fetchData();
-  }, [account?.address, brand?.id, slug, fetchMobileMoneyInvoices]);
-
-  useEffect(() => {
-    void fetchMobileMoneyInvoices();
-  }, [fetchMobileMoneyInvoices]);
-
+  const latestLoad = useRef(0);
+  const previousDashboard = useRef<string | null>(null);
   const fetchData = useCallback(async () => {
+    const load = ++latestLoad.current;
     try {
-      setLoading(true);
-      setPaymentLinks([]);
-      setPayments([]);
-      setMobileMoneyInvoices([]);
+      // Finishing wallet setup should not close an open invoice or erase its draft.
+      const dashboard = account?.address + ":" + (slug || "");
+      if (previousDashboard.current !== dashboard) {
+        previousDashboard.current = dashboard;
+        setLoading(true);
+        setPaymentLinks([]);
+        setPayments([]);
+        setMobileMoneyInvoices([]);
+      }
 
-      const stellarReceiver = getStellarReceiver(brand?.payment);
       const dashboardParams = new URLSearchParams();
       if (stellarReceiver) dashboardParams.set("receiver", stellarReceiver);
       if (account?.address) dashboardParams.set("seller", account.address);
@@ -230,15 +227,28 @@ export default function Home() {
               : undefined,
       }));
 
+      if (load !== latestLoad.current) return;
       setPaymentLinks(linksWithPrices);
       setPayments(paymentsData.data || []);
       await fetchMobileMoneyInvoices();
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) setLoading(false);
     }
-  }, [account?.address, slug, brand?.payment?.receiver, fetchMobileMoneyInvoices]);
+  }, [account?.address, slug, stellarReceiver, fetchMobileMoneyInvoices]);
+
+  useEffect(() => {
+    if (!account?.address) {
+      latestLoad.current++;
+      previousDashboard.current = null;
+      setPaymentLinks([]);
+      setPayments([]);
+      setMobileMoneyInvoices([]);
+      return;
+    }
+    void fetchData();
+  }, [account?.address, brand?.id, fetchData]);
 
   const invoiceRefs = useMemo(() => [...new Set([
     ...paymentLinks.map(link => link.id),
@@ -1251,7 +1261,7 @@ export default function Home() {
                 <DialogHeader>
                   <DialogTitle>Create Invoice</DialogTitle>
                 </DialogHeader>
-                <PaymentForm onSuccess={handleInvoiceCreated} />
+                <PaymentForm receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />
               </DialogContent>
             </Dialog>
 
@@ -1299,6 +1309,7 @@ export default function Home() {
               ? "Track sales activity, invoices, and payments from one focused view"
               : "Manage your invoices and track payments"}
           </p>
+          <MerchantWalletNotice key={account.address + (slug || "")} account={account} slug={slug} wallet={merchantWallet} />
         </div>
 
         <div className="space-y-4 md:space-y-6">

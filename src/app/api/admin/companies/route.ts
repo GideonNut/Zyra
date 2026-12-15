@@ -1,3 +1,6 @@
+import { isAdmin, loginRequired } from "@/lib/admin-session";
+import { companyOwner } from "@/lib/company-ownership";
+import { getFirestoreInstance } from "@/lib/firestore";
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllBrands, getBrandBySlug } from '@/lib/brand-storage';
 import { getAllCompanyInvoices } from '@/lib/company-invoice-storage';
@@ -9,6 +12,7 @@ import {
 
 // Get all companies
 export async function GET() {
+  if (!await isAdmin()) return loginRequired();
   try {
     const brands = await getAllBrands();
     const companies = [];
@@ -20,6 +24,7 @@ export async function GET() {
         
         companies.push({
           id: brand.id,
+          ownerVerified: Boolean(await companyOwner(brand.slug)),
           name: brand.name,
           slug: brand.slug,
           createdAt: brand.createdAt || new Date().toISOString(),
@@ -53,6 +58,7 @@ export async function GET() {
 
 // Create new company
 export async function POST(request: NextRequest) {
+  if (!await isAdmin()) return loginRequired();
   try {
     const body = await request.json();
     const { name, slug, description } = body;
@@ -65,7 +71,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate slug format
-    if (!/^[a-z0-9-]+$/.test(slug)) {
+    if (typeof slug !== "string" || !/^[a-z0-9-]{1,100}$/.test(slug)) {
       return NextResponse.json(
         { error: 'Slug must contain only lowercase letters, numbers, and hyphens' },
         { status: 400 }
@@ -115,8 +121,15 @@ export async function POST(request: NextRequest) {
     };
 
     // Save brand to Firestore
-    const { saveBrand } = await import('@/lib/brand-storage');
-    const savedBrand = await saveBrand(brandConfig);
+    const now = new Date().toISOString();
+    const savedBrand = { ...brandConfig, createdAt: now, updatedAt: now };
+    const db = getFirestoreInstance();
+    const created = await db.runTransaction(async tx => {
+      if ((await tx.get(db.collection("companyOwnership").doc(slug))).exists) return false;
+      tx.create(db.collection("brands").doc(slug), savedBrand);
+      return true;
+    });
+    if (!created) return NextResponse.json({ error: "This company slug is reserved." }, { status: 409 });
 
     return NextResponse.json({
       success: true,
@@ -193,6 +206,7 @@ async function getCryptoInvoices(slug: string) {
 
 // Delete a company
 export async function DELETE(request: NextRequest) {
+  if (!await isAdmin()) return loginRequired();
   try {
     const { searchParams } = new URL(request.url);
     const slug = searchParams.get('slug');

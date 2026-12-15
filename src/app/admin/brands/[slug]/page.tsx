@@ -170,6 +170,7 @@ export default function BrandEditorPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(brand),
       });
+      if (res.status === 401) throw new Error("Sign in at /admin and retry saving.");
       if (!res.ok) throw new Error("Failed to save brand");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to save brand";

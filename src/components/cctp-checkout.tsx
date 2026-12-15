@@ -1,12 +1,13 @@
 "use client";
 
+import { missingSessionChain } from "@/lib/cctp/wallet-error";
 import { InvoiceProof } from "@/components/invoice-proof";
 
 import { useEffect, useRef, useState } from "react";
 import { getContract, prepareTransaction, sendAndConfirmTransaction, sendTransaction } from "thirdweb";
 import { base, baseSepolia } from "thirdweb/chains";
 import { allowance, approve, balanceOf } from "thirdweb/extensions/erc20";
-import { ConnectButton, useActiveAccount, useActiveWallet } from "thirdweb/react";
+import { ConnectButton, useActiveAccount, useActiveWallet, useDisconnect } from "thirdweb/react";
 import { inAppWallet, createWallet } from "thirdweb/wallets";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { client } from "@/lib/constants";
@@ -49,6 +50,8 @@ type Props = {
 export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
   const account = useActiveAccount();
   const wallet = useActiveWallet();
+  const { disconnect } = useDisconnect();
+  const [blockedWallet, setBlockedWallet] = useState<typeof wallet>();
   const reservation = useRef<string | undefined>(undefined);
   const [progress, setProgress] = useState("Checking invoice…");
   const [payment, setPayment] = useState<Status>();
@@ -111,7 +114,11 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
       if (plan.state === "confirming" || "hash" in plan) return setPayment(plan);
       if (plan.state !== "ready" || plan.receiver !== receiver || plan.chainId !== chain.id ||
           BigInt(plan.amount) * BigInt(10) !== BigInt(amount)) throw new Error("Invoice changed. Refresh this page.");
+      setProgress("Checking wallet network…");
       await wallet.switchChain(chain);
+      if (wallet.getAccount()?.address.toLowerCase() !== account.address.toLowerCase()) {
+        throw new Error("Wallet account changed. Check the connected address before paying.");
+      }
       const contract = getContract({ client, chain, address: plan.token });
       const amountWei = BigInt(plan.amount);
       const [balance, approved] = await Promise.all([
@@ -149,6 +156,10 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
         setPayment({ state: "confirming" });
       }
     } catch (err) {
+      if (missingSessionChain(err, chain.id)) {
+        setBlockedWallet(wallet);
+        return;
+      }
       setError(err instanceof Error && err.message.length < 140 ? err.message : "Check your wallet and transaction history before retrying.");
     } finally {
       setProgress("");
@@ -174,8 +185,16 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
       ) : (
         <>
           <p className="text-sm text-muted-foreground">Standard transfer · Allow about 15–20 minutes. Your wallet shows the ETH network fee before you sign.</p>
-          <ConnectButton client={client} chain={chain} wallets={wallets} connectButton={{ label: "Connect wallet or sign in" }} />
-          {account && <Button className="w-full" disabled={!!progress} onClick={pay}>{progress || `Pay ${display} ${live ? "" : "test "}USDC`}</Button>}
+          <ConnectButton client={client} chain={chain} chains={[chain]} wallets={wallets} connectButton={{ label: "Connect wallet or sign in" }} />
+          {wallet && wallet === blockedWallet ? (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>This wallet connection does not include {chain.name}. Enable {chain.name} in your wallet, then disconnect and reconnect here. Use the address holding your USDC and ETH.</p>
+              <Button type="button" className="w-full" onClick={() => {
+                disconnect(wallet);
+                setBlockedWallet(undefined);
+              }}>Disconnect wallet</Button>
+            </div>
+          ) : account && <Button className="w-full" disabled={!!progress} onClick={pay}>{progress || `Pay ${display} ${live ? "" : "test "}USDC`}</Button>}
         </>
       )}
       {id.startsWith("demo_") && payment?.state === "settled" && <InvoiceProof reference={id} paid />}

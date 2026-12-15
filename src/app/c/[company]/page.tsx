@@ -8,17 +8,77 @@ import { useTheme } from "@/contexts/theme-context";
 import { useActiveAccount } from "thirdweb/react";
 import { useState, useEffect } from "react";
 import Image from "next/image";
+import { claimMessage, ownerInvitationsEnabled } from "@/lib/company-claim";
+import { DisconnectButton } from "@/components/disconnect-button";
+import { Button } from "@/components/ui/button";
 import Home from "../../page";
 
 export default function CompanyPage() {
-  const { brand } = useBrand();
+  const { brand, slug } = useBrand();
   const { theme } = useTheme();
   const account = useActiveAccount();
   const [isClient, setIsClient] = useState(false);
 
+  const [invitation, setInvitation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const storageKey = "zyra-owner:" + slug;
+
   useEffect(() => {
+    const match = /^#owner=([a-f0-9]{64})$/.exec(location.hash);
+    if (!ownerInvitationsEnabled) {
+      if (match) history.replaceState(history.state, "", location.pathname + location.search);
+      sessionStorage.removeItem(storageKey);
+      setIsClient(true);
+      return;
+    }
+    if (match) {
+      sessionStorage.setItem(storageKey, match[1]);
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }
+    setInvitation(sessionStorage.getItem(storageKey) || "");
     setIsClient(true);
-  }, []);
+  }, [storageKey]);
+
+  function dismiss() {
+    sessionStorage.removeItem(storageKey);
+    setInvitation("");
+    setError("");
+  }
+
+  async function claim() {
+    if (!slug || !account || busy) return;
+    const owner = account.address.toLowerCase();
+    setBusy(true);
+    setError("");
+    try {
+      const message = await claimMessage(slug, owner, invitation);
+      const signature = await account.signMessage({ message });
+      const res = await fetch("/api/company-ownership", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "claim", slug, owner, token: invitation, signature }),
+      });
+      if (res.ok) dismiss();
+      else setError("This link or signature is invalid. Ask the admin for a fresh link if needed.");
+    } catch {
+      setError("Ownership could not be confirmed. Check your wallet and try again.");
+    } finally { setBusy(false); }
+  }
+
+  if (ownerInvitationsEnabled && isClient && account && invitation) {
+    return <main className="mx-auto max-w-md space-y-4 px-6 py-16">
+      <h1 className="text-2xl font-semibold">Confirm company ownership</h1>
+      <p>Only continue if you own <strong>{brand?.name || slug}</strong> (/c/{slug}).
+        Your signature links this wallet to the company for Stellar setup.</p>
+      <p className="break-all font-mono text-sm">{account.address}</p>
+      {error && <p role="alert">{error}</p>}
+      <Button className="w-full" onClick={claim} disabled={busy}>{busy ? "Verifying…" : "Sign and claim company"}</Button>
+      {!busy && <div className="flex justify-between">
+        <DisconnectButton variant="outline">Switch wallet</DisconnectButton>
+        <Button variant="ghost" onClick={dismiss}>Skip</Button>
+      </div>}
+    </main>;
+  }
 
   // If user is signed in, show the full dashboard
   if (isClient && account?.address) {

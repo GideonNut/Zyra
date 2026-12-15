@@ -18,9 +18,8 @@ import { useState, useEffect } from "react";
 import { useBrand, InventoryItem, Brand } from "@/contexts/brand-context";
 import { useActiveAccount } from "thirdweb/react";
 import { THIRDWEB_PAYMENT_NETWORKS } from "@/lib/thirdweb-payment-options";
-import { getStellarAssets, toStroops } from "@/lib/stellar";
+import { getStellarAssets, getStellarNetwork, toStroops } from "@/lib/stellar";
 import {
-  getStellarReceiver,
   getPaystackPublicKey,
   hasMobileMoneyPaymentConfiguration,
 } from "@/lib/payment-methods";
@@ -94,18 +93,20 @@ function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantit
 type FormValues = z.infer<typeof formSchema>;
 
 interface PaymentFormProps {
+  receiver?: string;
   onSuccess?: () => void;
 }
 
-export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
+export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
-  const [selectedNetworkId, setSelectedNetworkId] = useState<number | "stellar">(1);
+  const [selectedNetworkId, setSelectedNetworkId] = useState<number | "stellar">("stellar");
   const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
   const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "thirdweb_crypto" | "cash">("mobile_money");
   const account = useActiveAccount();
+  const needsStellarReceiver = paymentMethod === "thirdweb_crypto" && selectedNetworkId === "stellar" && !receiver;
   
   const form = useForm<FormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -127,7 +128,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
     mobileMoney: mobileMoneyAvailable,
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
-  } = paymentMethodsForBrand(brand, Boolean(account?.address), Boolean(getStellarReceiver(brand?.payment)));
+  } = paymentMethodsForBrand(brand, Boolean(account?.address), Boolean(receiver));
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
@@ -240,7 +241,6 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
       }
       if (values.paymentMethod === "thirdweb_crypto") {
         if (selectedNetworkId === "stellar") {
-          const receiver = getStellarReceiver(brand?.payment);
           if (!receiver) {
             throw new Error("Configure a Stellar receiver address before creating a Stellar invoice");
           }
@@ -401,6 +401,8 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
         }
       }
       form.reset();
+      setSelectedNetworkId("stellar");
+      setSelectedReceiveCurrency("USDC");
 
       // Call onSuccess callback if provided
       if (onSuccess) {
@@ -592,16 +594,18 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             {paymentMethod === "thirdweb_crypto" && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormItem>
-                  <FormLabel>Receive on network</FormLabel>
+                  <FormLabel htmlFor="receive-network">Receive on network</FormLabel>
                   <FormControl>
                     <select
+                      id="receive-network"
+                      aria-describedby={needsStellarReceiver ? "stellar-receiver-help" : undefined}
                       value={selectedNetworkId}
                       onChange={(event) => {
                         const networkValue = event.target.value;
                         if (networkValue === "stellar") {
                           setSelectedNetworkId("stellar");
                           if (!getStellarAssets().some(({ code }) => code === selectedReceiveCurrency)) {
-                            setSelectedReceiveCurrency("XLM");
+                            setSelectedReceiveCurrency("USDC");
                           }
                         } else {
                           const chainId = Number(networkValue);
@@ -614,10 +618,12 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                       }}
                       className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                     >
+                      <option value="stellar">
+                        {getStellarNetwork() === "testnet" ? "Stellar Testnet" : "Stellar"}
+                      </option>
                       {THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
                         <option key={chain.id} value={chain.id}>{name}</option>
                       ))}
-                      <option value="stellar" disabled={!getStellarReceiver(brand?.payment)}>Stellar</option>
                     </select>
                   </FormControl>
                 </FormItem>
@@ -641,6 +647,13 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
                     </select>
                   </FormControl>
                 </FormItem>
+                {needsStellarReceiver && (
+                  <p id="stellar-receiver-help" role="status" className="text-sm text-muted-foreground sm:col-span-2">
+                    {getStellarNetwork() === "testnet"
+                      ? "Finish Stellar wallet setup on the dashboard or choose another network."
+                      : "Configure a Stellar receiver in the brand’s payment settings or choose another network."}
+                  </p>
+                )}
               </div>
             )}
 
@@ -895,7 +908,7 @@ export function PaymentForm({ onSuccess }: PaymentFormProps = {}) {
             <Button
               type="submit"
               className="w-full"
-              disabled={isCreating || (!mobileMoneyAvailable && !thirdwebCryptoAvailable)}
+              disabled={isCreating || needsStellarReceiver || (!mobileMoneyAvailable && !thirdwebCryptoAvailable)}
             >
               {isCreating ? (
                 <>

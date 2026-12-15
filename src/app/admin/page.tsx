@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { ownerInvitationsEnabled } from "@/lib/company-claim";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ import { WalletManagement } from "@/components/wallet-management";
 import { EmailManager } from "@/components/email-manager";
 
 interface Company {
+  ownerVerified: boolean;
   id: string;
   name: string;
   slug: string;
@@ -98,6 +100,9 @@ export default function MasterAdminPage() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showSettingsDialog, setShowSettingsDialog] = useState(false);
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({});
+  const [invite, setInvite] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [issuing, setIssuing] = useState(false);
   const [newCompany, setNewCompany] = useState({
     name: '',
     slug: '',
@@ -111,18 +116,6 @@ export default function MasterAdminPage() {
   const [companyToDelete, setCompanyToDelete] = useState<Company | null>(null);
   const [activeTab, setActiveTab] = useState<"dashboard" | "emails">("dashboard");
 
-  useEffect(() => {
-    // Check if already authenticated (session stored)
-    const isAuth = sessionStorage.getItem('adminAuthenticated');
-    if (isAuth === 'true') {
-      setIsAuthenticated(true);
-      loadDashboardData();
-      loadGlobalSettings();
-    } else {
-      setLoading(false);
-    }
-  }, []);
-
   async function handlePasswordSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAuthError(null);
@@ -135,14 +128,12 @@ export default function MasterAdminPage() {
       });
 
       if (res.ok) {
-        sessionStorage.setItem('adminAuthenticated', 'true');
         setIsAuthenticated(true);
         setPasswordInput("");
         setLoading(true);
         loadDashboardData();
-        loadGlobalSettings();
       } else {
-        setAuthError('Invalid password. Please try again.');
+        setAuthError(res.status === 500 ? "Admin authentication is unavailable. Check the server configuration." : "Invalid password. Please try again.");
       }
     } catch (error) {
       console.error('Authentication error:', error);
@@ -187,11 +178,17 @@ export default function MasterAdminPage() {
     }
   }
 
-  async function loadDashboardData() {
+  const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
       // Load companies from brands directory
       const companiesRes = await fetch('/api/admin/companies');
+      if (!companiesRes.ok) {
+        setIsAuthenticated(false);
+        return;
+      }
+      setIsAuthenticated(true);
+      void loadGlobalSettings();
       const companiesData = await companiesRes.json();
       setCompanies(companiesData);
 
@@ -208,6 +205,28 @@ export default function MasterAdminPage() {
       console.error('Failed to load dashboard data:', error);
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDashboardData();
+  }, [loadDashboardData]);
+
+  async function inviteOwner(slug: string) {
+    setIssuing(true);
+    setCopied(false);
+    try {
+      const res = await fetch("/api/company-ownership", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "invite", slug }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      setInvite(window.location.origin + "/c/" + encodeURIComponent(slug) + "#owner=" + data.invitation);
+    } catch {
+      alert("Could not create the owner link. Retry from the company list.");
+    } finally {
+      setIssuing(false);
     }
   }
 
@@ -232,7 +251,8 @@ export default function MasterAdminPage() {
         setShowCreateDialog(false);
         setNewCompany({ name: '', slug: '', description: '' });
         setCreateError(null);
-        loadDashboardData(); // Refresh data
+        if (ownerInvitationsEnabled) await inviteOwner(newCompany.slug);
+        void loadDashboardData();
       } else {
         // Show error message to user
         setCreateError(data.error || 'Failed to create company');
@@ -358,12 +378,32 @@ export default function MasterAdminPage() {
               >
                 <ArrowLeft className="h-5 w-5" />
               </Button>
+              <Button variant="ghost" size="sm" onClick={async () => {
+                const res = await fetch("/api/admin/auth", { method: "DELETE" });
+                if (res.ok) window.location.reload();
+              }}>Sign out</Button>
               <Building2 className="h-8 w-8 text-primary" />
               <div>
                 <h1 className="text-2xl font-bold">Master Admin Panel</h1>
                 <p className="text-sm text-muted-foreground">Manage all companies and brands</p>
               </div>
             </div>
+            <Dialog open={ownerInvitationsEnabled && !!invite} onOpenChange={open => { if (!open) setInvite(""); }}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Private owner invitation</DialogTitle>
+                  <DialogDescription>
+                    Send this link only to the verified company owner. The first wallet to sign with it
+                    becomes the owner. It expires in 24 hours. Generating another link invalidates this one.
+                  </DialogDescription>
+                </DialogHeader>
+                <Input readOnly aria-label="Owner invitation" value={invite} onFocus={event => event.target.select()} />
+                <Button onClick={async () => {
+                  try { await navigator.clipboard.writeText(invite); setCopied(true); }
+                  catch { alert("Select and copy the link manually."); }
+                }}>{copied ? "Copied" : "Copy owner link"}</Button>
+              </DialogContent>
+            </Dialog>
             <Dialog open={showCreateDialog} onOpenChange={(open) => {
               setShowCreateDialog(open);
               if (!open) {
@@ -621,6 +661,9 @@ export default function MasterAdminPage() {
                         <div>
                           <div className="font-medium">{company.name}</div>
                           <div className="text-sm text-muted-foreground">{company.slug}</div>
+                          {company.ownerVerified ? <span className="text-xs">Owner verified</span> : ownerInvitationsEnabled &&
+                            <button type="button" disabled={issuing} className="text-xs underline"
+                              onClick={() => void inviteOwner(company.slug)}>Invite owner</button>}
                         </div>
                       </div>
                     </TableCell>

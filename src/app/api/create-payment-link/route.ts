@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { saveCompanyCryptoInvoice } from "@/lib/crypto-invoice-storage";
 import { savePaymentLinkMeta, saveStellarPaymentLink } from "@/lib/payment-link-storage";
 import { getBrandBySlug } from "@/lib/brand-storage";
+import { getStellarReceiver } from "@/lib/payment-methods";
+import { companyTestnetReceiver } from "@/lib/merchant-wallet-store";
+import { ready } from "@/lib/testnet-wallet";
 import {
-  getStellarReceiver,
-  hasCryptoPaymentConfiguration,
-} from "@/lib/payment-methods";
-import {
+  getStellarNetwork,
+  getUsdcIssuer,
   buildSep7PayUri,
   destinationTokenFromAsset,
   fromStroops,
@@ -54,9 +55,8 @@ export async function POST(request: NextRequest) {
 
     if (companySlug) {
       const brand = await getBrandBySlug(companySlug);
-      const cryptoEnabled = hasCryptoPaymentConfiguration(brand?.payment);
-      const configuredReceiver = getStellarReceiver(brand?.payment);
-      if (!cryptoEnabled || !configuredReceiver) {
+      const configuredReceiver = brand && (getStellarReceiver(brand.payment) || await companyTestnetReceiver(companySlug));
+      if (!configuredReceiver) {
         return NextResponse.json(
           { error: "Crypto payments are not enabled for this company" },
           { status: 403 }
@@ -70,8 +70,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (getStellarNetwork() === "testnet" && assetCode === "USDC" &&
+        !(await ready(intent.receiver, getUsdcIssuer("testnet")))) {
+      return NextResponse.json({ error: "The Stellar Testnet receiver needs an authorized USDC trustline." }, { status: 400 });
+    }
+
     const id = `stl_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
     const pageLink = `${baseUrl.replace(/\/$/, "")}/${id}`;
     const memo = memoFromReference(id);
     const destinationToken = destinationTokenFromAsset(assetCode);

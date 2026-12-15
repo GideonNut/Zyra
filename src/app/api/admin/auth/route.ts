@@ -1,3 +1,4 @@
+import { endSession, startSession } from "@/lib/admin-session";
 import { NextRequest, NextResponse } from 'next/server';
 
 export async function POST(request: NextRequest) {
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
 
     // Compare the provided password with the environment variable
     if (password === masterPassword) {
+      await startSession(masterPassword);
       return NextResponse.json(
         { authenticated: true },
         { status: 200 }
@@ -40,4 +42,9 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+export async function DELETE() {
+  await endSession();
+  return new Response(null, { status: 204 });
 }
