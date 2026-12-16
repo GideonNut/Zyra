@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useActiveAccount } from "thirdweb/react";
+import { WalletSetup, useMerchantWallet } from "@/components/merchant-wallet";
 
 import { useState, type FormEvent } from "react";
 import { MerchantLogin, merchantRequest, useMerchant } from "@/components/merchant-access";
@@ -25,12 +26,23 @@ async function thumbnail(file: File) {
 
 export default function Onboarding() {
   const access = useMerchant();
-  const router = useRouter();
+  const account = useActiveAccount();
+  const [registered, setRegistered] = useState<{ slug: string; owner: string }>();
+  const business = registered?.owner === access.owner ? registered.slug : undefined;
+  const wallet = useMerchantWallet(business && access.data?.authorized ? account : undefined, business);
   const [slug, setSlug] = useState("");
   const [edited, setEdited] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   if (!access.data) return <MerchantLogin access={access} />;
+  if (business) return <main className="mx-auto max-w-lg space-y-5 px-5 py-10">
+    <h1 className="text-3xl font-semibold">Business registered</h1>
+    <p>You can create invoices now. Verify your identity to receive online payments.</p>
+    <WalletSetup wallet={wallet} />
+    {wallet.status === "ready" && <p>Payment account linked.</p>}
+    <Button asChild><Link href="/kyc">Verify identity</Link></Button>
+    <Link href={"/c/" + business} className="block underline">Open dashboard</Link>
+  </main>;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -39,8 +51,8 @@ export default function Onboarding() {
     try {
       const fields = new FormData(event.currentTarget);
       const logo = await thumbnail(fields.get("logo") as File);
-      await merchantRequest("register", access.owner, { ...Object.fromEntries(fields), logo });
-      router.replace("/kyc");
+      const result = await merchantRequest("register", access.owner, { ...Object.fromEntries(fields), logo });
+      setRegistered({ owner: access.owner, slug: result.slug });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to register. Please retry.");
       setBusy(false);

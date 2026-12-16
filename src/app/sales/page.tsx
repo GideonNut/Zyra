@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { MerchantLogin, useMerchant } from "@/components/merchant-access";
+import { MerchantLogin, MerchantSkeleton, useMerchant } from "@/components/merchant-access";
 import { Button } from "@/components/ui/button";
 import { csv, dayOf, decimal, type Report } from "@/lib/merchant/report";
 
@@ -37,6 +37,7 @@ function Sales() {
     } finally { setBusy(false); }
   }, [owner, slug, day, key, authorized]);
   useEffect(() => { void load("read"); }, [load]);
+  if (access.restoring) return <MerchantSkeleton title="Daily sales" />;
   if (!authorized) return <MerchantLogin access={access} />;
   function download(snapshot: Report) {
     const link = document.createElement("a");
@@ -55,7 +56,7 @@ function Sales() {
       <Button variant="outline" disabled={busy} onClick={() => load("read")}>Refresh</Button>
     </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}
-    {busy && <p role="status">Checking sales…</p>}
+    {busy && <div aria-busy="true" className="h-24 rounded-xl bg-muted motion-safe:animate-pulse" />}
     {report && <>
       <section className="space-y-4 rounded-xl border bg-card p-5">
         <h2 className="font-semibold">{report.closedAt ? "Closed · " + new Date(report.closedAt).toUTCString() : "Open for reconciliation"}</h2>
@@ -86,5 +87,5 @@ function Sales() {
 }
 
 export default function SalesPage() {
-  return <Suspense fallback={<p>Loading daily sales…</p>}><Sales /></Suspense>;
+  return <Suspense fallback={<MerchantSkeleton title="Daily sales" />}><Sales /></Suspense>;
 }

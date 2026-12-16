@@ -1,10 +1,17 @@
-import { checkoutAllowed, blocked } from "@/lib/merchant/gate";
+import { invoiceReceiver } from "@/lib/merchant/receiver";
+import { checkoutAllowed, paused } from "@/lib/merchant/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { getFirestoreInstance, COLLECTIONS } from "@/lib/firestore";
 import {
-  getStellarPaymentLink,
+  bindStellarReceiver, getStellarPaymentLink,
   getThirdwebPaymentLink,
 } from "@/lib/payment-link-storage";
+
+// New invoices can exist before verification. Record that checkout was
+// authorized so later settlement can finish even if the merchant goes offline.
+async function release(collection: string, id: string) {
+  await getFirestoreInstance().collection(collection).doc(id).update({ checkoutPending: false });
+}
 
 export async function GET(
   request: NextRequest,
@@ -15,16 +22,25 @@ export async function GET(
   try {
     const thirdwebLink = await getThirdwebPaymentLink(id);
     if (thirdwebLink) {
-      if (!await checkoutAllowed(thirdwebLink, "thirdweb")) return blocked();
-      return NextResponse.json({ data: thirdwebLink });
+      if (!await checkoutAllowed(thirdwebLink, "thirdweb")) return paused(thirdwebLink.amount, thirdwebLink.destinationToken.symbol, thirdwebLink.destinationToken.decimals);
+      if (thirdwebLink.checkoutPending) await release(COLLECTIONS.THIRDWEB_PAYMENT_LINKS, id);
+      return NextResponse.json({ data: { ...thirdwebLink, checkoutPending: false } });
     }
 
-    const link = await getStellarPaymentLink(id);
+    let link = await getStellarPaymentLink(id);
     if (!link) {
       return NextResponse.json({ error: "Payment link not found" }, { status: 404 });
     }
 
-    if (!await checkoutAllowed(link, "stellar")) return blocked();
+    const locked = paused(link.amount, link.asset, 7);
+    if (!await checkoutAllowed(link, "stellar")) return locked;
+    if (!link.receiver && link.merchantOwner) {
+      const receiver = await invoiceReceiver(link.merchantOwner, link.companySlug, link.asset);
+      if (!receiver) return locked;
+      link = await bindStellarReceiver(id, receiver) ?? null;
+    }
+    if (!link?.receiver) return locked;
+    if (link.checkoutPending) await release(COLLECTIONS.STELLAR_PAYMENT_LINKS, id);
     let invoiceBreakdown: unknown;
     try {
       const db = getFirestoreInstance();
@@ -42,6 +58,7 @@ export async function GET(
     return NextResponse.json({
       data: {
         ...link,
+        checkoutPending: false,
         ...(invoiceBreakdown ? { invoiceBreakdown } : {}),
       },
     });

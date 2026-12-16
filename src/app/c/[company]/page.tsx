@@ -1,11 +1,12 @@
 "use client";
 
-import { ConnectButton } from "@/components/connect-button";
+import { ConnectButton, WalletConnectButton } from "@/components/connect-button";
 import { FileText } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useBrand } from "@/contexts/brand-context";
 import { useTheme } from "@/contexts/theme-context";
-import { useActiveAccount } from "thirdweb/react";
+import { MerchantSkeleton } from "@/components/merchant-access";
+import { useActiveAccount, useIsAutoConnecting } from "thirdweb/react";
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { claimMessage, ownerInvitationsEnabled } from "@/lib/company-claim";
@@ -16,6 +17,7 @@ import Home from "../../page";
 export default function CompanyPage() {
   const { brand, slug } = useBrand();
   const { theme } = useTheme();
+  const connecting = useIsAutoConnecting();
   const account = useActiveAccount();
   const [isClient, setIsClient] = useState(false);
 
@@ -65,6 +67,7 @@ export default function CompanyPage() {
     } finally { setBusy(false); }
   }
 
+  if (!isClient || (!account && connecting)) return <MerchantSkeleton title="Dashboard" />;
   if (ownerInvitationsEnabled && isClient && account && invitation) {
     return <main className="mx-auto max-w-md space-y-4 px-6 py-16">
       <h1 className="text-2xl font-semibold">Confirm company ownership</h1>
@@ -94,10 +97,9 @@ export default function CompanyPage() {
           <div className="flex items-center justify-between">
             {brand?.assets?.logo?.[theme] ? (
               <div className="flex items-center gap-3">
-                <span className="text-xl font-bold">Zyra for</span>
                 <Image
                   src={brand.assets.logo[theme]!}
-                  alt={brand.name || "Company"}
+                  alt={brand.assets.logo[theme] === "/zyra-logo.png" ? "Zyra" : brand.name || "Company"}
                   width={120}
                   height={24}
                   className="h-6 w-auto"
@@ -149,6 +151,7 @@ export default function CompanyPage() {
                   Rainbow
                 </ConnectButton>
               </div>
+              <WalletConnectButton />
             </div>
 
             <div className="mt-6 text-center">

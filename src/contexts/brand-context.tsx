@@ -88,7 +88,8 @@ function applyCssVars(colors?: Brand["colors"]) {
 
 export function BrandProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [brand, setBrand] = useState<Brand | undefined>(undefined);
+  const [loaded, setLoaded] = useState<{ slug: string; brand: Brand }>();
+  const version = React.useRef(0);
 
   const slug = useMemo(() => {
     if (!pathname) return undefined;
@@ -98,46 +99,24 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
     return undefined;
   }, [pathname]);
 
+  const brand = loaded && loaded.slug === slug ? loaded.brand : undefined;
   const refreshBrand = useCallback(async () => {
+    const request = ++version.current;
+    if (!slug) {
+      setLoaded(undefined);
+      return;
+    }
     try {
-      if (!slug) {
-        setBrand(undefined);
-        return;
-      }
-
-      const apiRes = await fetch(`/api/brands/${slug}`, { cache: "no-store" });
-      if (apiRes.ok) {
-        const data: Brand = await apiRes.json();
-        setBrand(data);
-        return;
-      }
-
-      const staticRes = await fetch(`/brands/${slug}/brand.json`, { cache: "no-store" });
-      if (staticRes.ok) {
-        const data: Brand = await staticRes.json();
-        setBrand(data);
-        return;
-      }
-
-      setBrand(undefined);
+      const api = await fetch(`/api/brands/${slug}`, { cache: "no-store" });
+      const response = api.ok ? api : await fetch(`/brands/${slug}/brand.json`, { cache: "no-store" });
+      const data: Brand | undefined = response.ok ? await response.json() : undefined;
+      if (request === version.current) setLoaded(data ? { slug, brand: data } : undefined);
     } catch {
-      setBrand(undefined);
+      if (request === version.current) setLoaded(undefined);
     }
   }, [slug]);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      if (!slug) {
-        if (!cancelled) setBrand(undefined);
-        return;
-      }
-
-      await refreshBrand();
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [slug, refreshBrand]);
+  useEffect(() => { void refreshBrand(); }, [refreshBrand]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

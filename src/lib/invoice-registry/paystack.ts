@@ -66,6 +66,11 @@ export async function saveCharge(data: Payment) {
   const created = await db.runTransaction(async tx => {
     const existing = await tx.get(target);
     if (existing.exists) return false;
+    const attempt = db.collection("paystackAttempts").doc(reference);
+    const saved = (await tx.get(attempt)).data();
+    if (saved?.payload && (saved.amount !== String(amount) || saved.currency !== currency ||
+        saved.domain !== domain || saved.merchantOwner !== metadata?.merchant_owner ||
+        (saved.companySlug || "") !== companySlug)) throw new Error("Invoice mismatch");
     if (enabled()) {
       const job = await tx.get(queue().doc(registryId(reference)));
       // Older checkouts may predate this registry. Only settle a matching issue.
@@ -74,6 +79,7 @@ export async function saveCharge(data: Payment) {
         stage(tx, invoice, domain + ":" + data.id);
       }
     }
+    if (saved) tx.update(attempt, { status: "paid" });
     tx.create(target, {
       ...(typeof data.fees === "number" && Number.isSafeInteger(data.fees) && data.fees >= 0 && data.fees <= amount ?
         { feeMinor: String(data.fees) } : {}),

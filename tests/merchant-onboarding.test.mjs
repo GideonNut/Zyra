@@ -43,6 +43,7 @@ test("signed signup, session replay protection, hosted decision checks and owner
       const key = name+"/"+id;
       return { key, firestore: db, collection: sub=>collection(key+"/"+sub), get:()=>snapshot(key),
         create(row) { if (rows.has(key)) throw Error("duplicate"); rows.set(key,row); },
+        set(data) { rows.set(key,data); },
         update(data) { rows.set(key,{...rows.get(key),...data}); } };
     }};
   }
@@ -50,8 +51,8 @@ test("signed signup, session replay protection, hosted decision checks and owner
     const row=rows.get(key);
     return { createTime:{seconds:1,nanoseconds:0}, id:key.split("/").pop(), data:()=>row, exists:!!row, get:k=>row?.[k] };
   }
-  const db = {collection,runTransaction(fn) {
-    const operation=pending.then(()=>fn({get:ref=>ref.get(),create:(ref,data)=>ref.create(data),set:(ref,data)=>ref.update(data)}));
+  const db = {collection,batch:()=>({create:(ref,data)=>ref.create(data),commit:async()=>{}}),runTransaction(fn) {
+    const operation=pending.then(()=>fn({get:ref=>ref.get(),update:(ref,data)=>ref.update(data),create:(ref,data)=>ref.create(data),set:(ref,data)=>ref.update(data)}));
     pending=operation.catch(()=>{});
     return operation;
   }};
@@ -59,10 +60,12 @@ test("signed signup, session replay protection, hosted decision checks and owner
   globalThis.zyraJar={set:(key,value)=>jar.set(key,{value}),get:key=>jar.get(key),delete:key=>jar.delete(key)};
   const mock = code=>({shortCircuit:true,url:"data:text/javascript,"+encodeURIComponent(code)});
   const hooks=registerHooks({resolve(id,ctx,next){
+    if (id==="next/server") return mock("export const NextRequest=Request, NextResponse=Response;");
+    if (id==="@/lib/invoice-registry/paystack") return mock("export const issuePaystack=async()=>{};");
     if (id==="next/headers") return mock("export const cookies=()=>globalThis.zyraJar");
     if (id.endsWith("/firestore") && !id.startsWith("firebase")) return mock(`
       export const getFirestoreInstance=()=>globalThis.zyraDb;
-      export const COLLECTIONS={COMPANY_INVOICES:"companyInvoices",STELLAR_PAYMENT_LINKS:"stellarPaymentLinks",THIRDWEB_PAYMENT_LINKS:"thirdwebPaymentLinks"};
+      export const COLLECTIONS={BRANDS:"brands",CRYPTO_INVOICES:"cryptoInvoices",PAYMENT_LINK_BREAKDOWN:"links",COMPANY_INVOICES:"companyInvoices",STELLAR_PAYMENT_LINKS:"stellarPaymentLinks",THIRDWEB_PAYMENT_LINKS:"thirdwebPaymentLinks"};
     `);
     if (id.startsWith("@/lib/")) return {shortCircuit:true,url:new URL("../src/"+id.slice(2)+".ts",import.meta.url).href};
     if (ctx.parentURL?.includes("/src/lib/") && id.startsWith(".") && !id.endsWith(".ts"))
@@ -74,6 +77,12 @@ test("signed signup, session replay protection, hosted decision checks and owner
   delete process.env.DIDIT_API_KEY;
   const {POST}=await import("../src/app/api/merchant/route.ts");
   const {POST:sales}=await import("../src/app/api/sales/route.ts");
+  const {POST:stellar}=await import("../src/app/api/create-payment-link/route.ts");
+  const {POST:evm}=await import("../src/app/api/create-thirdweb-payment-link/route.ts");
+  const {POST:fiat}=await import("../src/app/api/paystack/initialize/route.ts");
+  const {savedCheckout}=await import("../src/lib/merchant/paystack.ts");
+  const {GET:open}=await import("../src/app/api/payment-link/[id]/route.ts");
+  const checkout=id=>open(req({}),{params:Promise.resolve({id})});
   const {paymentOwner,checkoutAllowed}=await import("../src/lib/merchant/gate.ts");
   const wallet=await generateAccount({client:createThirdwebClient({clientId:"mock"})});
   const owner=wallet.address.toLowerCase();
@@ -103,15 +112,67 @@ test("signed signup, session replay protection, hosted decision checks and owner
   const status=async()=> (await call("status",{slug:company.slug,state:"approved"})).json();
   assert.equal((await status()).state,"unavailable");
   assert.equal(await paymentOwner(req({}),company.slug,"stellar",owner),undefined);
+  assert.equal((await (await call("session",{slug:company.slug})).json()).state,undefined);
+  const invoice={title:"Invoice",merchantOwner:owner,intent:{amount:"10000000"}};
+  assert.equal((await stellar(req({...invoice,companySlug:"occupied"}))).status,403);
+  const {id:stellarId}=await (await stellar(req(invoice))).json();
+  assert.match(stellarId,/^stl_/);
+  const locked=await checkout(stellarId);
+  assert.equal(locked.status,403);
+  assert.equal(rows.get("stellarPaymentLinks/"+stellarId).checkoutPending,true);
+  assert.deepEqual(await locked.json(),{paused:true,amount:"10000000",currency:"USDC",decimals:7});
+  const {id:evmId}=await (await evm(req({...invoice,seller:wallet.address,amount:"1",chainId:42220,currencySymbol:"USDC"}))).json();
+  assert.match(evmId,/^tw_/);
+  const {THIRDWEB_PAYMENT_NETWORKS}=await import("../src/lib/thirdweb-payment-options.ts");
+  assert.deepEqual(THIRDWEB_PAYMENT_NETWORKS.map(n=>n.chain.id).sort((a,b)=>a-b),[1,10,137,8453,42161,42220,43114]);
+  for(const {chain} of THIRDWEB_PAYMENT_NETWORKS) {
+    const result=await evm(req({...invoice,seller:wallet.address,amount:"1",chainId:chain.id,currencySymbol:"USDC"}));
+    assert.equal(result.status,200);
+  }
+  assert.equal((await checkout(evmId)).status,403);
+  process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY="pk_test_mock";
+  process.env.PAYSTACK_SECRET_KEY="sk_test_mock";
+  const card={merchantOwner:owner,customerName:"Test",paymentMethod:"card",currency:"GHS",amount:"2.34",email:"test@example.org"};
+  const manual = {...card,companySlug:company.slug,paymentMethod:"mobile_money",skipPayment:true};
+  assert.equal((await fiat(req(manual))).status,403);
+  const settings = rows.get("brands/new-shop").payment;
+  Object.assign(settings,{cashEnabled:true,skipPayments:true});
+  for(const paymentMethod of ["cash","mobile_money"]) {
+    const recorded=await (await fiat(req({...manual,paymentMethod}))).json();
+    assert.equal(recorded.manual,true);
+    assert.equal(rows.get("companyInvoices/"+recorded.invoiceId).paymentMethod,paymentMethod);
+    rows.delete("companyInvoices/"+recorded.invoiceId);
+  }
+  const {link:cardLink}=await (await fiat(req(card))).json();
+  const reference=cardLink.split("/").pop();
+  const {link:momoLink}=await (await fiat(req({...card,paymentMethod:"mobile_money",phoneNumber:"+233201234567"}))).json();
+  const momo=momoLink.split("/").pop();
+  assert.deepEqual(rows.get("paystackAttempts/"+momo).payload.channels,["mobile_money"]);
+  assert.equal((await savedCheckout(momo,true)).available,false);
+  assert.equal((await savedCheckout(reference,true)).available,false);
+  process.env.NEXT_PUBLIC_APP_URL="https://zyra.test";
   process.env.DIDIT_API_KEY="mock";
   process.env.DIDIT_WORKFLOW_ID=crypto.randomUUID();
   process.env.DIDIT_ENVIRONMENT="sandbox";
   const decision={session_kind:"user",environment:"sandbox",session_id:crypto.randomUUID(),
     status:"In Review",url:"https://verify.didit.me/session/test",id_verifications:[{status:"Approved"}]};
+  let charges=0;
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url==="https://api.paystack.co/transaction/initialize"){
+      charges++;
+      assert.equal(JSON.parse(opts.body).amount,234);
+      return Response.json({status:true,data:{reference,authorization_url:"https://checkout.paystack.com/mock"}});
+    }
+    if(url.startsWith("https://horizon-testnet.stellar.org/accounts/")){
+      const {getUsdcIssuer}=await import("../src/lib/stellar.ts");
+      return Response.json({balances:[{asset_code:"USDC",asset_issuer:getUsdcIssuer("testnet"),is_authorized:true}]});
+    }
     assert.ok(url.startsWith("https://verification.didit.me/v3/session/"));
     if (opts.body) {
-      Object.assign(decision,JSON.parse(opts.body));
+      const input=JSON.parse(opts.body);
+      assert.equal(input.callback,"https://zyra.test/kyc");
+      assert.equal(input.callback_method,"both");
+      Object.assign(decision,input);
       const {session_id, workflow_id, vendor_data} = decision;
       return Response.json({session_id, workflow_id, vendor_data, url:decision.url}, {status:201});
     }
@@ -122,10 +183,26 @@ test("signed signup, session replay protection, hosted decision checks and owner
   const link={companySlug:company.slug,merchantOwner:owner,status:"unpaid",receiver:"G..."};
   assert.equal(await checkoutAllowed(link,"stellar"),false);
   decision.status="Approved";
+  assert.equal((await (await call("identity")).json()).state,"approved");
+  assert.equal((await checkout(stellarId)).status,403);
+  const {Keypair}=await import("@stellar/stellar-sdk/base");
+  const receiver=Keypair.random().publicKey();
+  rows.set("stellarTestnetMerchantWallets/"+owner+":",{receiver});
+  assert.equal((await (await checkout(stellarId)).json()).data.receiver,receiver);
+  assert.equal(rows.get("stellarPaymentLinks/"+stellarId).checkoutPending,false);
+  rows.set("stellarTestnetMerchantWallets/"+owner+":",{receiver:Keypair.random().publicKey()});
+  assert.equal((await (await checkout(stellarId)).json()).data.receiver,receiver);
+  assert.equal((await checkout(evmId)).status,403);
+  assert.equal((await savedCheckout(reference)).available,true);
+  assert.equal((await savedCheckout(momo)).available,true);
+  assert.equal(charges,0);
+  for(let i=0;i<2;i++) assert.equal((await savedCheckout(reference,true)).url,"https://checkout.paystack.com/mock");
+  assert.equal(charges,1);
   assert.equal(await paymentOwner(req({}),company.slug,"stellar",owner),owner);
   assert.equal(await checkoutAllowed(link,"stellar"),true);
   assert.equal(await paymentOwner(req({}),company.slug,"thirdweb",owner),undefined);
   process.env.PAYSTACK_SECRET_KEY="sk_live_mock";
+  assert.equal((await savedCheckout(reference,true)).available,false);
   assert.equal(await paymentOwner(req({}),company.slug,"paystack",owner),undefined);
   process.env.PAYSTACK_SECRET_KEY="sk_test_mock";
   assert.equal(await paymentOwner(req({}),company.slug,"paystack",owner),owner);
@@ -133,6 +210,8 @@ test("signed signup, session replay protection, hosted decision checks and owner
   assert.equal(await paymentOwner(req({}),company.slug,"stellar",owner),undefined);
   process.env.NEXT_PUBLIC_STELLAR_NETWORK="testnet";
   decision.status="Declined";
+  assert.equal((await savedCheckout(reference,true)).available,false);
+  assert.equal((await checkout(stellarId)).status,403);
   assert.equal(await checkoutAllowed(link,"stellar"),false);
   assert.equal(await checkoutAllowed({...link,status:"paid"},"stellar"),true);
   decision.status="Approved";
@@ -147,6 +226,17 @@ test("signed signup, session replay protection, hosted decision checks and owner
   decision.environment="live";
   assert.equal((await status()).state,"unavailable");
   decision.environment="sandbox";
+  const sandboxVendor=decision.vendor_data;
+  process.env.DIDIT_ENVIRONMENT="live";
+  decision.environment="live";
+  const profile=rows.get("merchantProfiles/"+owner);
+  profile["didit_live_"+process.env.DIDIT_WORKFLOW_ID]=decision.session_id;
+  const {createHash}=await import("node:crypto");
+  decision.vendor_data=createHash("sha256").update("zyra-kyc:live:"+owner).digest("hex");
+  assert.equal((await checkout(evmId)).status,200);
+  process.env.DIDIT_ENVIRONMENT="sandbox";
+  decision.environment="sandbox";
+  assert.notEqual(decision.vendor_data,sandboxVendor);
   decision.vendor_data="wrong";
   assert.equal((await status()).state,"unavailable");
   const today=dayOf(Date.now());
@@ -165,5 +255,7 @@ test("signed signup, session replay protection, hosted decision checks and owner
   assert.deepEqual(await second.json(),result);
   assert.equal([...rows.keys()].filter(k=>k.includes("/days/")).length,1);
   await call("logout");
+  assert.equal((await stellar(req(invoice))).status,403);
+  assert.equal((await fiat(req(card))).status,403);
   assert.equal((await close(company.slug)).status,403);
 });

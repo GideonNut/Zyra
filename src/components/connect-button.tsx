@@ -1,8 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useConnect, useActiveWallet } from "thirdweb/react";
-import { createWallet, injectedProvider, WalletId } from "thirdweb/wallets";
+import { useConnect, useConnectModal, useActiveWallet } from "thirdweb/react";
+import { createWallet, injectedProvider, walletConnect, WalletId } from "thirdweb/wallets";
 import { inAppWallet, preAuthenticate } from "thirdweb/wallets";
 import { cn } from "@/lib/utils";
 import { client } from "@/lib/constants";
@@ -188,5 +188,40 @@ export function ConnectButton({
     >
       {isConnecting ? "Connecting..." : children || (isConnected ? "Connected" : "Connect Wallet")}
     </Button>
+  );
+}
+
+// A single connector opens Thirdweb's standalone pairing screen directly.
+// Named wallet buttons retain their existing injected and QR fallbacks.
+export function WalletConnectButton() {
+  const { connect, isConnecting } = useConnectModal();
+  const [failed, setFailed] = useState(false);
+
+  async function pair() {
+    setFailed(false);
+    try {
+      await connect({
+        client,
+        wallets: [walletConnect()],
+        title: "WalletConnect",
+        size: "compact",
+        showAllWallets: false,
+      });
+    } catch (error) {
+      // Thirdweb rejects without a reason when the user closes the modal.
+      if (error) setFailed(true);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <Button type="button" variant="outline" className="h-10 w-full gap-2" onClick={pair} disabled={isConnecting}>
+        <svg aria-hidden="true" viewBox="0 0 32 20" className="h-5 w-5" fill="none" stroke="#3396ff" strokeWidth="3.5" strokeLinejoin="round">
+          <path d="M3 7Q16 -4 29 7M2 10l7 7 7-7 7 7 7-7" />
+        </svg>
+        WalletConnect
+      </Button>
+      {failed && <p role="alert" className="text-sm text-destructive">Could not open WalletConnect. Please try again.</p>}
+    </div>
   );
 }

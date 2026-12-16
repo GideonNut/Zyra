@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Payment link not found" }, { status: 404 });
     }
 
+    if (link.checkoutPending) return NextResponse.json({ paid: false }, { status: 403 });
     if (link.status === "paid") {
       return NextResponse.json({
         paid: true,
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    if (!link.receiver) return NextResponse.json({ paid: false });
     const match = await findMatchingStellarPayment({
       destination: link.receiver,
       memo: link.memo,

@@ -1,4 +1,4 @@
-import { paymentOwner, blocked } from "@/lib/merchant/gate";
+import { invoiceOwner, blocked } from "@/lib/merchant/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { getBrandBySlug } from "@/lib/brand-storage";
 import { saveThirdwebPaymentLink } from "@/lib/payment-link-storage";
@@ -16,7 +16,7 @@ function toTokenAtomic(amount: string, decimals: number): string | null {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const merchantOwner = await paymentOwner(request, body.companySlug, "thirdweb", body.merchantOwner);
+    const merchantOwner = await invoiceOwner(request, body.companySlug, body.merchantOwner);
     if (!merchantOwner) return blocked();
     const { title, description, amount, seller, companySlug, chainId, currencySymbol } = body as {
       title?: string;
@@ -67,6 +67,7 @@ export async function POST(request: NextRequest) {
     const link: Parameters<typeof saveThirdwebPaymentLink>[0] = {
       id,
       merchantOwner,
+      checkoutPending: true,
       paymentProvider: "thirdweb",
       title: title.trim(),
       ...(description?.trim() ? { description: description.trim() } : {}),
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
     console.error("Error creating Thirdweb payment link:", error);
     return NextResponse.json(
       {
-        error: "Could not save the crypto invoice. Check Firebase Admin credentials and Firestore write permissions.",
+        error: "Could not save this invoice. Please try again.",
       },
       { status: 500 }
     );

@@ -1,3 +1,4 @@
+import { buildSep7PayUri, fromStroops } from "./stellar";
 import { cryptoTerms, stage } from "./invoice-registry/queue";
 import type { Query } from "firebase-admin/firestore";
 import { getFirestoreInstance, COLLECTIONS } from './firestore';
@@ -60,6 +61,7 @@ export interface StellarPaymentLink {
   };
   companySlug?: string | null;
   merchantOwner?: string;
+  checkoutPending?: boolean;
   status: "paid" | "unpaid";
   paidAt?: string;
   stellarTxHash?: string;
@@ -87,6 +89,7 @@ export interface ThirdwebPaymentLink {
   networkExplorerUrl: string;
   companySlug?: string | null;
   merchantOwner?: string;
+  checkoutPending?: boolean;
   status: "paid" | "unpaid";
   paidAt?: string;
   transactionHash?: string;
@@ -175,8 +178,27 @@ export async function saveStellarPaymentLink(link: StellarPaymentLink): Promise<
   const db = getFirestoreInstance();
   const batch = db.batch();
   batch.create(db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS).doc(link.id), link);
-  stage(batch, cryptoTerms(link));
+  if (link.receiver) stage(batch, cryptoTerms(link));
   await batch.commit();
+}
+
+// Pin the first ready destination once, together with its registry commitment.
+export async function bindStellarReceiver(id: string, receiver: string) {
+  const db = getFirestoreInstance();
+  const ref = db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS).doc(id);
+  return db.runTransaction(async tx => {
+    const link = (await tx.get(ref)).data() as StellarPaymentLink | undefined;
+    if (!link || link.receiver || link.status !== "unpaid") return link;
+    const copies = await tx.get(db.collection(COLLECTIONS.CRYPTO_INVOICES).where("paymentLinkId", "==", id));
+    const stellarPayUri = buildSep7PayUri({
+      destination: receiver, memo: link.memo, amount: fromStroops(link.amount), asset: link.asset,
+    });
+    tx.update(ref, { receiver, stellarPayUri });
+    for (const copy of copies.docs) tx.update(copy.ref, { receiver });
+    const bound = { ...link, receiver, stellarPayUri };
+    stage(tx, cryptoTerms(bound));
+    return bound;
+  });
 }
 
 export async function getStellarPaymentLink(id: string): Promise<StellarPaymentLink | null> {
@@ -189,12 +211,15 @@ export async function getStellarPaymentLink(id: string): Promise<StellarPaymentL
 export async function listStellarPaymentLinks(opts: {
   companySlug?: string;
   receiver?: string;
+  owner?: string;
 }): Promise<StellarPaymentLink[]> {
   const db = getFirestoreInstance();
   let query: Query = db.collection(COLLECTIONS.STELLAR_PAYMENT_LINKS);
 
   if (opts.companySlug) {
     query = query.where("companySlug", "==", opts.companySlug);
+  } else if (opts.owner) {
+    query = query.where("merchantOwner", "==", opts.owner);
   } else if (opts.receiver) {
     query = query.where("receiver", "==", opts.receiver);
   } else {

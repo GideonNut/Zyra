@@ -62,9 +62,12 @@ export async function verification(owner: string, start = false): Promise<{ stat
     else return { state: "pending" };
   }
   if (!start) return { state };
-  const origin = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_BASE_URL;
+  const origin = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_BASE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL && "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL);
   const callback = origin ? new URL("/kyc", origin).href : undefined;
-  const data = await didit("", { workflow_id: workflow(), vendor_data: vendor(owner), callback });
+  const data = await didit("", {
+    workflow_id: workflow(), vendor_data: vendor(owner), callback, callback_method: "both",
+  });
   if (data.vendor_data !== vendor(owner) || data.workflow_id !== workflow()) throw Error("Invalid verification");
   // Create omits session_kind and environment. Check the authoritative decision
   // before storing the reference or sending a merchant to the hosted page.

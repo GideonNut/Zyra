@@ -51,6 +51,13 @@ interface PaymentLinkDetails {
   invoiceBreakdown?: InvoiceBreakdown;
 }
 
+function formatAmount(amount: string, decimals: number = STELLAR_DECIMALS) {
+  if (!decimals) return amount;
+  const value = String(amount).padStart(decimals + 1, "0");
+  const fraction = value.slice(-decimals).replace(/0+$/, "");
+  return value.slice(0, -decimals) + (fraction ? "." + fraction : "");
+}
+
 export default function InvoicePage() {
   const params = useParams();
   const id = params.id as string;
@@ -59,6 +66,7 @@ export default function InvoicePage() {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [paused, setPaused] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [tokenPrice, setTokenPrice] = useState<number | undefined>(undefined);
   const [cctpPending, setCctpPending] = useState(false);
@@ -73,7 +81,9 @@ export default function InvoicePage() {
         const response = await fetch(`/api/payment-link/${id}`);
         if (!response.ok) {
           if (response.status === 403) {
-            setError("Payments are paused until the merchant completes verification.");
+            const summary = await response.json();
+            if (summary.paused) setPaused(formatAmount(summary.amount, summary.decimals) + " " + summary.currency);
+            setError("Online payments are paused for this invoice.");
           } else if (response.status === 404) {
             setError("Invoice not found");
           } else {
@@ -134,7 +144,7 @@ export default function InvoicePage() {
   }, [id]);
 
   useEffect(() => {
-    if (!id || paid) return;
+    if (!id || paid || !paymentLink) return;
     let cancelled = false;
 
     const poll = async () => {
@@ -164,7 +174,7 @@ export default function InvoicePage() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [id, paid, paymentLink?.paymentProvider]);
+  }, [id, paid, paymentLink]);
 
   const handleThirdwebSuccess = async (statuses: Array<{
     status: string;
@@ -202,10 +212,7 @@ export default function InvoicePage() {
     }
   };
 
-  const formatAmount = (amount: string, decimals: number = STELLAR_DECIMALS) => {
-    const num = Number(amount) / Math.pow(10, decimals);
-    return parseFloat(num.toFixed(6)).toString();
-  };
+
 
   const formatUsdAmount = (amount: string, decimals: number = STELLAR_DECIMALS, priceUsd?: number) => {
     if (!priceUsd) return null;
@@ -369,7 +376,11 @@ export default function InvoicePage() {
         <div className="max-w-lg mx-auto">
           <div className="text-center">
             <h1 className="text-2xl font-bold text-foreground mb-2">{error || "Invoice not found"}</h1>
-            <p className="text-muted-foreground">Please check the invoice link and try again</p>
+            {paused ? <>
+              <p className="my-4 text-xl">{paused}</p>
+              <p>Use this same link when the merchant is ready to receive payments.</p>
+              <button className="mt-4 underline" onClick={() => location.reload()}>Refresh invoice</button>
+            </> : <p className="text-muted-foreground">Please check the invoice link and try again</p>}
           </div>
         </div>
       </div>

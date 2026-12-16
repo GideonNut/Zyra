@@ -36,7 +36,10 @@ export async function POST(request: NextRequest) {
 
     if (data.status && data.data?.reference === reference && ["failed", "abandoned"].includes(data.data.status)) {
       const attempt = getFirestoreInstance().collection("paystackAttempts").doc(reference);
-      if ((await attempt.get()).exists) await attempt.update({ status: "failed" });
+      await attempt.firestore.runTransaction(async tx => {
+        const row = await tx.get(attempt);
+        if (row.exists && row.get("status") !== "paid") tx.update(attempt, { status: "failed" });
+      });
     }
     // Check if payment was successful
     if (data.status && data.data?.status === 'success' && data.data.reference === reference) {

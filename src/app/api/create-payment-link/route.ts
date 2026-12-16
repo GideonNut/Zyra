@@ -1,20 +1,15 @@
-import { paymentOwner, blocked, personalReceiver } from "@/lib/merchant/gate";
+import { invoiceReceiver } from "@/lib/merchant/receiver";
+import { invoiceOwner, blocked } from "@/lib/merchant/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { saveCompanyCryptoInvoice } from "@/lib/crypto-invoice-storage";
 import { savePaymentLinkMeta, saveStellarPaymentLink } from "@/lib/payment-link-storage";
-import { getBrandBySlug } from "@/lib/brand-storage";
-import { getStellarReceiver } from "@/lib/payment-methods";
-import { companyTestnetReceiver } from "@/lib/merchant-wallet-store";
-import { ready } from "@/lib/testnet-wallet";
 import {
   getStellarNetwork,
-  getUsdcIssuer,
   buildSep7PayUri,
   destinationTokenFromAsset,
   fromStroops,
-  isStellarPublicKey,
   memoFromReference,
-  StellarAssetCode,
+  type StellarAssetCode,
 } from "@/lib/stellar";
 
 type FeeBreakdownBody = {
@@ -26,7 +21,7 @@ type FeeBreakdownBody = {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const merchantOwner = await paymentOwner(request, body.companySlug, "stellar", body.merchantOwner);
+    const merchantOwner = await invoiceOwner(request, body.companySlug, body.merchantOwner);
     if (!merchantOwner) return blocked();
     const { title, description, intent, feeBreakdown, companySlug, asset } = body as {
       title: string;
@@ -42,9 +37,9 @@ export async function POST(request: NextRequest) {
 
     const assetCode: StellarAssetCode = asset === "XLM" ? "XLM" : "USDC";
 
-    if (!title || !intent?.receiver || !intent?.amount) {
+    if (!title || !intent?.amount) {
       return NextResponse.json(
-        { error: "title, receiver, and amount are required" },
+        { error: "title and amount are required" },
         { status: 400 }
       );
     }
@@ -53,57 +48,32 @@ export async function POST(request: NextRequest) {
         !Number.isSafeInteger(Number(intent.amount))) {
       return NextResponse.json({ error: "Invalid Stellar amount" }, { status: 400 });
     }
-    if (!isStellarPublicKey(intent.receiver)) {
-      return NextResponse.json(
-        { error: "Receiver must be a Stellar public key (G...)" },
-        { status: 400 }
-      );
-    }
-
-    if (!companySlug && intent.receiver !== await personalReceiver(merchantOwner)) return blocked();
-    if (companySlug) {
-      const brand = await getBrandBySlug(companySlug);
-      const configuredReceiver = brand && (getStellarReceiver(brand.payment) || await companyTestnetReceiver(companySlug));
-      if (!configuredReceiver) {
-        return NextResponse.json(
-          { error: "Crypto payments are not enabled for this company" },
-          { status: 403 }
-        );
-      }
-      if (configuredReceiver !== intent.receiver) {
-        return NextResponse.json(
-          { error: "Receiver does not match this company's Stellar address" },
-          { status: 403 }
-        );
-      }
-    }
-
-    if (getStellarNetwork() === "testnet" && assetCode === "USDC" &&
-        !(await ready(intent.receiver, getUsdcIssuer("testnet")))) {
-      return NextResponse.json({ error: "The Stellar Testnet receiver needs an authorized USDC trustline." }, { status: 400 });
-    }
+    // A missing wallet must never cause a fallback to another merchant.
+    const receiver = await invoiceReceiver(merchantOwner, companySlug, assetCode);
+    if (receiver && intent.receiver && intent.receiver !== receiver) return blocked();
 
     const id = `stl_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
     const pageLink = `${baseUrl.replace(/\/$/, "")}/${id}`;
     const memo = memoFromReference(id);
     const destinationToken = destinationTokenFromAsset(assetCode);
-    const stellarPayUri = buildSep7PayUri({
-      destination: intent.receiver,
+    const stellarPayUri = receiver ? buildSep7PayUri({
+      destination: receiver,
       amount: fromStroops(intent.amount),
       asset: assetCode,
       memo,
-    });
+    }) : "";
 
     await saveStellarPaymentLink({
       merchantOwner,
+      checkoutPending: true,
       stellarNetwork: getStellarNetwork(),
       id,
       title,
-      description,
+      ...(description ? { description } : {}),
       link: pageLink,
       stellarPayUri,
-      receiver: intent.receiver,
+      receiver,
       amount: intent.amount,
       memo,
       asset: assetCode,
@@ -128,15 +98,15 @@ export async function POST(request: NextRequest) {
       await saveCompanyCryptoInvoice(companySlug, {
         paymentLinkId: id,
         title,
-        description,
+        ...(description ? { description } : {}),
         amount: intent.amount,
-        receiver: intent.receiver,
+        receiver,
         destinationToken,
         status: "unpaid",
       });
     }
 
-    return NextResponse.json({ id, link: pageLink, stellarPayUri, memo });
+    return NextResponse.json({ id, link: pageLink, ready: Boolean(receiver) });
   } catch (error) {
     console.error("Error creating payment link:", error);
     return NextResponse.json(

@@ -35,6 +35,10 @@ export async function POST(request: Request) {
         records(COLLECTIONS.THIRDWEB_PAYMENT_LINKS, "receiver", getAddress(owner)),
         records("paystackAttempts"),
       ]);
+      if (!slug && receiver) {
+        const ids = new Set(stellar.map(link => link.id));
+        stellar.push(...(await records(COLLECTIONS.STELLAR_PAYMENT_LINKS)).filter(link => !ids.has(link.id)));
+      }
       if (!slug && getAddress(owner) !== owner) {
         evm.push(...await records(COLLECTIONS.THIRDWEB_PAYMENT_LINKS, "receiver", owner));
       }

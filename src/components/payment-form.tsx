@@ -93,16 +93,16 @@ function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantit
 type FormValues = z.infer<typeof formSchema>;
 
 interface PaymentFormProps {
+  verified?: boolean;
   sandbox?: boolean;
   testPaystack?: boolean;
   receiver?: string;
-  onSuccess?: () => void;
+  onSuccess?: (link?: string) => void;
 }
 
-export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: PaymentFormProps = {}) {
+export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaystack }: PaymentFormProps = {}) {
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
-  const [paymentLink, setPaymentLink] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [selectedNetworkId, setSelectedNetworkId] = useState<number | "stellar">("stellar");
   const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
@@ -130,22 +130,25 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
     mobileMoney: hasMobileMoney,
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
-  } = paymentMethodsForBrand(brand, Boolean(account?.address) && !sandbox, Boolean(receiver));
-  const mobileMoneyAvailable = hasMobileMoney && (!sandbox || testPaystack === true);
+  } = paymentMethodsForBrand(brand, Boolean(account?.address), Boolean(receiver));
+  const mobileMoneyAvailable = hasMobileMoney || !!brand?.payment?.skipPayments;
+  const manual = paymentMethod === "cash" || (paymentMethod === "mobile_money" && brand?.payment?.skipPayments);
+  const testUnavailable = sandbox && (paymentMethod === "thirdweb_crypto" ? selectedNetworkId !== "stellar" : !testPaystack);
+  const deferred = !manual && (!verified || testUnavailable || needsStellarReceiver);
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
     const available: Array<"mobile_money" | "card" | "thirdweb_crypto"> = [];
     if (mobileMoneyAvailable) available.push("mobile_money");
-    if (mobileMoneyAvailable) available.push("card");
+    if (hasMobileMoney) available.push("card");
     if (thirdwebCryptoAvailable) available.push("thirdweb_crypto");
     if (available.length === 0) return;
-    if (current === "cash" || !available.includes(current)) {
+    if (current !== "cash" && !available.includes(current)) {
       const next = available[0];
       form.setValue("paymentMethod", next);
       setPaymentMethod(next);
     }
-  }, [mobileMoneyAvailable, thirdwebCryptoAvailable, form]);
+  }, [mobileMoneyAvailable, hasMobileMoney, thirdwebCryptoAvailable, form]);
 
   useEffect(() => {
     if (paymentMethod === "thirdweb_crypto") {
@@ -222,7 +225,7 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
   async function onSubmit(values: FormValues) {
     setIsCreating(true);
     setSubmissionError(null);
-    setPaymentLink(null);
+    let shareLink: string | undefined;
     try {
       // Validate inventory items if inventory is enabled
       if (brand?.inventory?.enabled && values.paymentMethod !== "thirdweb_crypto") {
@@ -244,9 +247,6 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
       }
       if (values.paymentMethod === "thirdweb_crypto") {
         if (selectedNetworkId === "stellar") {
-          if (!receiver) {
-            throw new Error("Configure a Stellar receiver address before creating a Stellar invoice");
-          }
           const asset = getStellarAssets().find(({ code }) => code === selectedReceiveCurrency)?.code;
           if (!asset) {
             throw new Error("Choose a supported Stellar asset");
@@ -280,11 +280,11 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
           }
 
           const data = await response.json();
-          setPaymentLink(data.link);
-          window.open(data.link, "_blank");
+          if (deferred || !data.ready) shareLink = data.link;
+          else window.open(data.link, "_blank", "noopener,noreferrer");
         } else {
           if (!account?.address) {
-            alert("Connect your Thirdweb wallet before creating a crypto invoice");
+            alert("Your session has ended. Sign in again.");
             return;
           }
 
@@ -310,12 +310,12 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
 
           if (!response.ok) {
             const result = await response.json().catch(() => null);
-            throw new Error(result?.error || "Failed to create Thirdweb invoice");
+            throw new Error(result?.error || "Failed to create invoice");
           }
 
           const data = await response.json();
-          setPaymentLink(data.link);
-          window.open(data.link, "_blank");
+          if (deferred) shareLink = data.link;
+          else window.open(data.link, "_blank", "noopener,noreferrer");
         }
       } else {
         const shouldSkipPayment = Boolean(brand?.payment?.skipPayments) && values.paymentMethod === "mobile_money";
@@ -358,7 +358,9 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
 
         const data = await response.json();
 
-        if (data.manual) {
+        if (data.link) {
+          shareLink = data.link;
+        } else if (data.manual) {
           if (brand?.inventory?.enabled && values.selectedItems?.length && slug) {
             void fetch(`/api/brands/${slug}/inventory`, {
               method: 'POST',
@@ -383,9 +385,10 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
           }
           alert(isCash ? 'Cash sale recorded successfully' : 'Sale recorded successfully without payment');
         } else if (!isCash) {
-          if (typeof window !== 'undefined' && window.PaystackPop) {
+          const key = getPaystackPublicKey(brand?.payment);
+          if (window.PaystackPop && key?.startsWith(data.test ? "pk_test_" : "pk_live_")) {
             const paystack = window.PaystackPop.setup({
-              key: getPaystackPublicKey(brand?.payment) || '',
+              key,
               email: data.email,
               amount: data.amount,
               currency: data.currency,
@@ -403,7 +406,7 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
           } else if (data.authorization_url) {
             window.location.assign(data.authorization_url);
           } else {
-            throw new Error('Paystack checkout is unavailable');
+            throw new Error('Checkout is unavailable');
           }
         }
       }
@@ -413,7 +416,7 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
 
       // Call onSuccess callback if provided
       if (onSuccess) {
-        onSuccess();
+        onSuccess(shareLink);
       }
     } catch (error) {
       console.error('Error processing payment:', error);
@@ -488,7 +491,6 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
                           form.setValue("selectedItems", []);
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={!thirdwebCryptoAvailable ? "Connect a Thirdweb wallet or configure a Stellar receiver to create crypto invoices" : undefined}
                       >
                         Crypto
                       </Button>
@@ -501,35 +503,34 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
                           setPaymentMethod("mobile_money");
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={!mobileMoneyAvailable ? "Configure a Paystack key for this brand or set the platform default" : undefined}
                       >
                         MoMo
                       </Button>
                       <Button
                         type="button"
                         variant={field.value === "card" ? "default" : "outline"}
-                        disabled={!mobileMoneyAvailable}
+                        disabled={!hasMobileMoney}
                         onClick={() => {
                           field.onChange("card");
                           setPaymentMethod("card");
                         }}
                         className="flex-1 min-w-[7rem]"
-                        title={!mobileMoneyAvailable ? "Configure a Paystack key for this brand or set the platform default" : undefined}
                       >
                         Card
                       </Button>
+                      {cashAvailable && <Button type="button" variant={field.value === "cash" ? "default" : "outline"}
+                        onClick={() => { field.onChange("cash"); setPaymentMethod("cash"); }}>Cash</Button>}
                     </div>
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            {(!mobileMoneyAvailable && !thirdwebCryptoAvailable) && (
-              <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Connect a Thirdweb wallet or configure a Stellar receiver for crypto invoices, or configure a Paystack public key for MoMo and card payments.
-              </p>
-            )}
-
+            {deferred && <p role="status" className="rounded-lg bg-muted p-3 text-sm">
+              {testUnavailable ? "You can share this invoice. Live payments are unavailable in the sandbox."
+                : !verified ? "You can share this invoice now. Payments open after verification and payment setup."
+                : "You can share this invoice now. Finish payment setup in Payment settings to accept payments."}
+            </p>}
             {paymentMethod === "mobile_money" && mobileMoneyAvailable && (
               <FormField
                 control={form.control}
@@ -628,7 +629,7 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
                       <option value="stellar">
                         {getStellarNetwork() === "testnet" ? "Stellar Testnet" : "Stellar"}
                       </option>
-                      {!sandbox && THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
+                      {THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
                         <option key={chain.id} value={chain.id}>{name}</option>
                       ))}
                     </select>
@@ -654,13 +655,6 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
                     </select>
                   </FormControl>
                 </FormItem>
-                {needsStellarReceiver && (
-                  <p id="stellar-receiver-help" role="status" className="text-sm text-muted-foreground sm:col-span-2">
-                    {getStellarNetwork() === "testnet"
-                      ? "Finish Stellar wallet setup on the dashboard or choose another network."
-                      : "Configure a Stellar receiver in the brand’s payment settings or choose another network."}
-                  </p>
-                )}
               </div>
             )}
 
@@ -890,12 +884,6 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
                 )}
               />
             )}
-            {paymentMethod === "thirdweb_crypto" && (
-              <p className="text-sm text-muted-foreground rounded-md border border-dashed border-border p-3">
-                Inventory selection is skipped for crypto invoices. Enter the amount in the selected receive currency above.
-              </p>
-            )}
-
             {paymentMethod === "cash" && cashAvailable && (
               <div className="rounded-lg border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
                 <p className="font-medium">Cash payment</p>
@@ -915,7 +903,7 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
             <Button
               type="submit"
               className="w-full"
-              disabled={isCreating || needsStellarReceiver || (!mobileMoneyAvailable && !thirdwebCryptoAvailable)}
+              disabled={isCreating || (!mobileMoneyAvailable && !thirdwebCryptoAvailable && !cashAvailable)}
             >
               {isCreating ? (
                 <>
@@ -932,7 +920,7 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
                           ? "Processing..."
                         : "Creating..."}
                 </>
-              ) : paymentMethod === "cash" ? (
+              ) : deferred ? "Create Invoice" : paymentMethod === "cash" ? (
                 "Record Cash Sale"
               ) : paymentMethod === "mobile_money" ? (
                 brand?.payment?.skipPayments ? "Record Sale" : "Process Payment"
@@ -951,19 +939,6 @@ export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: Paym
               </p>
             )}
 
-            {paymentLink && (
-              <div className="mt-4 p-4 bg-green-950/50 border border-green-800 rounded-lg">
-                <p className="text-sm font-medium text-green-400">Invoice created!</p>
-                <a
-                  href={paymentLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-400 hover:text-blue-300 underline break-all"
-                >
-                  {paymentLink}
-                </a>
-              </div>
-            )}
           </form>
         </Form>
       </div>

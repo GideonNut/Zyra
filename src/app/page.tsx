@@ -1,9 +1,9 @@
 "use client";
 
 import { nextBatch, validReference } from "@/lib/settlement-refs";
-import { ConnectButton } from "@/components/connect-button";
+import { ConnectButton, WalletConnectButton } from "@/components/connect-button";
 import { DisconnectButton } from "@/components/disconnect-button";
-import { MerchantWalletNotice, useMerchantWallet } from "@/components/merchant-wallet";
+import { MerchantWalletNotice, WalletSetup, useMerchantWallet } from "@/components/merchant-wallet";
 import { MerchantBar, MerchantLogin, useMerchant } from "@/components/merchant-access";
 import { PaymentForm } from "@/components/payment-form";
 import { useActiveAccount } from "thirdweb/react";
@@ -30,7 +30,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { FileText, Plus, Check, Clock, Settings, Twitter, Send, Eye, Trash2 } from "lucide-react";
-import { Spinner } from "@/components/ui/spinner";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdvancedFilter, FilterState } from "@/components/ui/advanced-filter";
 import { ExportInvoices } from "@/components/export-invoices";
@@ -121,6 +120,14 @@ interface MobileMoneyInvoice {
 
 export default function Home() {
   const account = useActiveAccount();
+  const { slug } = useBrand();
+  return <Dashboard key={(account?.address || "") + ":" + (slug || "")} />;
+}
+
+function Dashboard() {
+  const account = useActiveAccount();
+  const [createdLink, setCreatedLink] = useState("");
+  const [savedInvoices, setSavedInvoices] = useState<Array<{ id: string; title: string; amount: string; currency: string }>>([]);
   const [paymentLinks, setPaymentLinks] = useState<PaymentLink[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [mobileMoneyInvoices, setMobileMoneyInvoices] = useState<MobileMoneyInvoice[]>([]);
@@ -132,7 +139,7 @@ export default function Home() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
   const { brand, slug } = useBrand();
-  const access = useMerchant(slug);
+  const access = useMerchant(slug, "dashboard");
   const authorized = access.data?.authorized;
   const merchantWallet = useMerchantWallet(
     !authorized || (slug && !brand) ? undefined : account, slug, slug ? getStellarReceiver(brand?.payment) : undefined
@@ -181,6 +188,7 @@ export default function Home() {
       if (previousDashboard.current !== dashboard) {
         previousDashboard.current = dashboard;
         setLoading(true);
+        setSavedInvoices([]);
         setPaymentLinks([]);
         setPayments([]);
         setMobileMoneyInvoices([]);
@@ -198,23 +206,20 @@ export default function Home() {
         ? `/api/payments?companySlug=${encodeURIComponent(slug)}`
         : `/api/payments?${dashboardParams.toString()}`;
 
-      const linksData = linksUrl
-        ? await (await fetch(linksUrl, { cache: "no-store" })).json()
-        : { data: [] };
-
-      const paymentsResponse = await fetch(paymentsUrl, { cache: "no-store" });
-      const paymentsData = await paymentsResponse.json();
+      const [linksData, paymentsData] = await Promise.all([
+        linksUrl ? fetch(linksUrl, { cache: "no-store" }).then(res => res.json()) : { data: [] },
+        fetch(paymentsUrl, { cache: "no-store" }).then(res => res.json()),
+      ]);
 
       const links = Array.isArray(linksData.data) ? linksData.data : [];
 
       let xlmUsd: number | undefined;
       try {
-        const priceRes = await fetch(
-          "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd"
-        );
-        if (priceRes.ok) {
-          const priceJson = await priceRes.json();
-          xlmUsd = priceJson?.stellar?.usd;
+        if (links.some((link: PaymentLink) => link.destinationToken?.symbol === "XLM")) {
+          const priceRes = await fetch(
+            "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd", { signal: AbortSignal.timeout(2500) }
+          );
+          if (priceRes.ok) xlmUsd = (await priceRes.json())?.stellar?.usd;
         }
       } catch (error) {
         console.warn("Failed to fetch XLM price:", error);
@@ -231,6 +236,7 @@ export default function Home() {
       }));
 
       if (load !== latestLoad.current) return;
+      setSavedInvoices(linksData.invoices || []);
       setPaymentLinks(linksWithPrices);
       setPayments(paymentsData.data || []);
       await fetchMobileMoneyInvoices();
@@ -255,8 +261,9 @@ export default function Home() {
 
   const invoiceRefs = useMemo(() => [...new Set([
     ...paymentLinks.map(link => link.id),
+    ...savedInvoices.map(link => link.id),
     ...mobileMoneyInvoices.map(invoice => invoice.reference),
-  ].filter(validReference))], [paymentLinks, mobileMoneyInvoices]);
+  ].filter(validReference))], [paymentLinks, mobileMoneyInvoices, savedInvoices]);
 
   useEffect(() => {
     if (!account?.address || !invoiceRefs.length) return;
@@ -541,9 +548,10 @@ export default function Home() {
       }));
   }, [filteredAndSortedInvoices, salesDashboardMode]);
 
-  const handleInvoiceCreated = () => {
+  const handleInvoiceCreated = (link?: string) => {
+    setCreatedLink(link || "");
     setIsModalOpen(false);
-    if (isMainAppExperience) {
+    if (!link && isMainAppExperience) {
       setShowInterestFormAfterInvoice(true);
     }
     void fetchData();
@@ -604,7 +612,7 @@ export default function Home() {
     }
   };
 
-  if (!account) {
+  if (!account && !access.restoring) {
     return (
       <div className="min-h-screen bg-background">
         {/* Header */}
@@ -737,6 +745,7 @@ export default function Home() {
                       Rainbow
                     </ConnectButton>
                   </div>
+                  <WalletConnectButton />
                 </div>
 
                 <div className="mt-6 text-center">
@@ -1142,19 +1151,18 @@ export default function Home() {
     );
   }
 
-  if (!access.data?.authorized) return <MerchantLogin access={access} />;
+  if (!access.restoring && !access.data?.authorized) return <MerchantLogin access={access} />;
 
-  if (loading) {
+  if (loading || !account || !access.data?.authorized) {
     return (
       <div className="min-h-screen bg-background">
         <header className="border-b border-border bg-card">
           <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 gap-2 md:gap-4">
             {brand?.assets?.logo?.[theme] ? (
               <div className="flex items-center gap-2 md:gap-3 min-w-0">
-                <span className="text-base md:text-xl font-bold truncate">Zyra for</span>
                 <Image
                   src={brand.assets.logo[theme]!}
-                  alt={brand.name || "Company"}
+                  alt={brand.assets.logo[theme] === "/zyra-logo.png" ? "Zyra" : brand.name || "Company"}
                   width={120}
                   height={24}
                   className="h-5 md:h-6 w-auto"
@@ -1198,7 +1206,7 @@ export default function Home() {
               <CardHeader className="pb-3 md:pb-4">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-lg md:text-xl font-semibold">Recent Invoices</CardTitle>
-                  <Spinner size="sm" />
+
                 </div>
               </CardHeader>
               <CardContent className="pt-0">
@@ -1255,7 +1263,6 @@ export default function Home() {
           </div>
           <div className="flex items-center gap-2 md:gap-4">
             <ThemeToggle />
-            {access.data.state !== "approved" ? <Button asChild size="sm"><Link href="/kyc">Verify identity</Link></Button> :
             <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
               <DialogTrigger asChild>
                 <Button size="sm" className="text-xs md:text-sm">
@@ -1268,10 +1275,20 @@ export default function Home() {
                 <DialogHeader>
                   <DialogTitle>Create Invoice</DialogTitle>
                 </DialogHeader>
-                <PaymentForm sandbox={access.data.mode === "sandbox"} testPaystack={access.data.testPaystack} receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />
+                <PaymentForm verified={access.data.state === "approved"} sandbox={access.data.mode === "sandbox"} testPaystack={access.data.testPaystack} receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />
               </DialogContent>
-            </Dialog>}
+            </Dialog>
 
+            <Dialog open={!!createdLink} onOpenChange={open => { if (!open) setCreatedLink(""); }}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Invoice created</DialogTitle>
+                  <DialogDescription>Share this link with your customer. They can use it once payments are enabled.</DialogDescription>
+                </DialogHeader>
+                <a className="break-all text-sm underline" href={createdLink}>{createdLink}</a>
+                <Button onClick={() => navigator.clipboard.writeText(createdLink).then(() => setCreatedLink("")).catch(() => window.prompt("Copy this link", createdLink))}>Copy invoice link</Button>
+              </DialogContent>
+            </Dialog>
             {/* Interest Form Dialog - Shows only on the main app experience after creating an invoice */}
             {isMainAppExperience && (
               <Dialog open={showInterestFormAfterInvoice} onOpenChange={setShowInterestFormAfterInvoice}>
@@ -1290,9 +1307,6 @@ export default function Home() {
             )}
 
             <div className="hidden sm:flex items-center gap-2 md:gap-3">
-              <span className="text-xs md:text-sm text-muted-foreground truncate">
-                {account.address?.slice(0, 6)}...{account.address?.slice(-4)}
-              </span>
               <DisconnectButton variant="outline" size="sm" className="text-xs">
                 Disconnect
               </DisconnectButton>
@@ -1316,8 +1330,30 @@ export default function Home() {
               ? "Track sales activity, invoices, and payments from one focused view"
               : "Manage your invoices and track payments"}
           </p>
-          <MerchantBar merchant={access.data} slug={slug} />
-          <MerchantWalletNotice key={account.address + (slug || "")} account={account} slug={slug} wallet={merchantWallet} />
+          {savedInvoices.length > 0 && <section className="my-4 space-y-3 rounded-xl border p-4">
+            <h2 className="font-semibold">Unpaid MoMo and card invoices</h2>
+            {savedInvoices.map(invoice => <div key={invoice.id} className="flex flex-wrap justify-between gap-3 text-sm">
+              <Link className="underline" href={"/pay/" + invoice.id}>{invoice.title} · {invoice.currency} {(Number(invoice.amount) / 100).toFixed(2)}</Link>
+              <button onClick={() => navigator.clipboard.writeText(location.origin + "/pay/" + invoice.id)}>Copy link</button>
+            </div>)}
+          </section>}
+          <MerchantBar merchant={access.data} slug={slug}>
+            <Dialog key={account.address + (slug || "")}>
+              <DialogTrigger className="underline underline-offset-4">Payment settings</DialogTrigger>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Payment settings</DialogTitle>
+                  <DialogDescription>Account details and recovery options</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-1 text-sm">
+                  <p className="font-medium">Connected wallet</p>
+                  <p className="break-all font-mono text-muted-foreground">{account.address}</p>
+                </div>
+                <MerchantWalletNotice account={account} slug={slug} wallet={merchantWallet} />
+              </DialogContent>
+            </Dialog>
+          </MerchantBar>
+          <WalletSetup wallet={merchantWallet} />
         </div>
 
         <div className="space-y-4 md:space-y-6">
@@ -1438,7 +1474,7 @@ export default function Home() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-xs md:text-sm font-medium text-muted-foreground truncate">Total Sales</p>
-                        <p className="text-2xl md:text-3xl font-bold">{paymentLinks.length + mobileMoneyInvoices.length}</p>
+                        <p className="text-2xl md:text-3xl font-bold">{paymentLinks.length + mobileMoneyInvoices.length + savedInvoices.length}</p>
                       </div>
                       <FileText className="h-6 md:h-8 w-6 md:w-8 text-muted-foreground flex-shrink-0" />
                     </div>
@@ -1465,7 +1501,7 @@ export default function Home() {
                       <div className="min-w-0">
                         <p className="text-xs md:text-sm font-medium text-muted-foreground truncate">Pending Sales</p>
                         <p className="text-2xl md:text-3xl font-bold">
-                          {paymentLinks.filter(link => getPaymentStatus(link.id) === 'Unpaid').length}
+                          {paymentLinks.filter(link => getPaymentStatus(link.id) === 'Unpaid').length + savedInvoices.length}
                         </p>
                       </div>
                       <div className="h-6 md:h-8 w-6 md:w-8 rounded-full bg-muted flex items-center justify-center flex-shrink-0">

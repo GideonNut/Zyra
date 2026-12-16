@@ -18,7 +18,7 @@ async function getOrder(id: string, newPayment: boolean): Promise<Order | null> 
   }
   if (!/^stl_[a-z0-9_]{1,80}$/.test(id)) return null;
   const link = await getStellarPaymentLink(id);
-  if (!link || link.id !== id || link.status !== "unpaid" || link.asset !== "USDC" ||
+  if (!link?.receiver || link.checkoutPending || link.id !== id || link.status !== "unpaid" || link.asset !== "USDC" ||
       link.destinationToken.address !== getUsdcIssuer()) return null;
   if (newPayment && !await checkoutAllowed(link, "stellar")) return null;
   return { id, amount: link.amount, receiver: link.receiver };
