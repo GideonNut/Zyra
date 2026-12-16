@@ -1,3 +1,4 @@
+import { sessionOwner } from "@/lib/merchant/session";
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllInvoices } from '@/lib/invoice-storage';
 import { deleteCompanyInvoice, getCompanyInvoiceById } from '@/lib/company-invoice-storage';
@@ -58,6 +59,7 @@ export async function DELETE(
     const companySlug = searchParams.get('companySlug');
     const type = searchParams.get('type')?.toLowerCase();
 
+    if (!companySlug || !await sessionOwner(request, companySlug)) return NextResponse.json({ error: "Merchant sign-in required." }, { status: 403 });
     if (type === 'crypto') {
       const deleted =
         (await deleteCompanyCryptoInvoice(id, companySlug ?? undefined)) ||

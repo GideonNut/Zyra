@@ -93,11 +93,13 @@ function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantit
 type FormValues = z.infer<typeof formSchema>;
 
 interface PaymentFormProps {
+  sandbox?: boolean;
+  testPaystack?: boolean;
   receiver?: string;
   onSuccess?: () => void;
 }
 
-export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
+export function PaymentForm({ onSuccess, receiver, sandbox, testPaystack }: PaymentFormProps = {}) {
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
@@ -125,10 +127,11 @@ export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
   });
 
   const {
-    mobileMoney: mobileMoneyAvailable,
+    mobileMoney: hasMobileMoney,
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
-  } = paymentMethodsForBrand(brand, Boolean(account?.address), Boolean(receiver));
+  } = paymentMethodsForBrand(brand, Boolean(account?.address) && !sandbox, Boolean(receiver));
+  const mobileMoneyAvailable = hasMobileMoney && (!sandbox || testPaystack === true);
 
   useEffect(() => {
     const current = form.getValues("paymentMethod");
@@ -266,6 +269,7 @@ export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
                 amount: toStroops(values.amount),
               },
               asset,
+              merchantOwner: account?.address.toLowerCase(),
               companySlug: slug,
             }),
           });
@@ -299,6 +303,7 @@ export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
               seller: account.address,
               chainId: selectedNetworkId,
               currencySymbol: selectedReceiveCurrency,
+              merchantOwner: account?.address.toLowerCase(),
               companySlug: slug,
             }),
           });
@@ -333,6 +338,7 @@ export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
                 ? values.email
                 : `${values.phoneNumber}@mobilemoney.gh`,
             companySlug: slug,
+            merchantOwner: account?.address.toLowerCase(),
             skipPayment: shouldSkipPayment,
             paymentMethod: values.paymentMethod,
             selectedItems: values.selectedItems.map((item) => ({
@@ -346,7 +352,8 @@ export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
         });
 
         if (!response.ok) {
-          throw new Error('Failed to initialize payment');
+          const problem = await response.json().catch(() => null);
+          throw new Error(problem?.error || 'Failed to initialize payment');
         }
 
         const data = await response.json();
@@ -621,7 +628,7 @@ export function PaymentForm({ onSuccess, receiver }: PaymentFormProps = {}) {
                       <option value="stellar">
                         {getStellarNetwork() === "testnet" ? "Stellar Testnet" : "Stellar"}
                       </option>
-                      {THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
+                      {!sandbox && THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
                         <option key={chain.id} value={chain.id}>{name}</option>
                       ))}
                     </select>

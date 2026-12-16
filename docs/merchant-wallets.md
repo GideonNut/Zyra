@@ -10,7 +10,7 @@ Use **Back up secret key** on a private device. Move the downloaded plaintext fi
 
 ## Company dashboards
 
-Owner invitations are paused. Admin can create companies normally and configure a Stellar receiver under Payments. Existing verified owners retain wallet access. The app ignores invitation links and the API rejects both issuance and claims.
+New businesses can [register themselves](merchant-onboarding.md) with a signed wallet session. Owner invitations are paused. Admin can create companies normally and configure a Stellar receiver under Payments. Existing verified owners retain wallet access. The app ignores invitation links and the API rejects both issuance and claims.
 
 ### Future invitation workflow
 
@@ -23,7 +23,7 @@ Use the existing Admin login (one deployment-wide `MASTER_ADMIN_PASSWORD`). No c
 3. The owner opens the link, connects the intended Thirdweb wallet, checks the company and address and selects **Sign and claim company**. The server verifies the wallet signature, consumes the invitation and stores the owner in one Firestore transaction. A signature proves control of the wallet. The admin establishes the business relationship through invitation delivery.
 4. Subsequent setup checks the saved owner. Existing Stellar receivers stay in place. A verified owner without a receiver can provision a wallet on Stellar Testnet. No additional invitation is needed on return visits.
 
-Keep `companyOwnership` and `stellarTestnetMerchantWallets` inaccessible to direct Firebase clients. The Admin SDK uses server credentials. Never post invitation URLs in tickets or logs. Verified ownership cannot be overwritten by sending another invitation. A deleted company's slug stays reserved if it has an ownership record. There is no automated transfer or recovery for a lost owner account. This verification covers company wallet setup. It does not implement company-wide invoice access control.
+Keep `companyOwnership` and `stellarTestnetMerchantWallets` inaccessible to direct Firebase clients. The Admin SDK uses server credentials. Never post invitation URLs in tickets or logs. Verified ownership cannot be overwritten by sending another invitation. A deleted company's slug stays reserved if it has an ownership record. There is no automated transfer or recovery for a lost owner account. The merchant session also checks company ownership for dashboard access, reporting and issuing invoices. Receiving payments requires separate identity verification.
 
 ## Verification
 

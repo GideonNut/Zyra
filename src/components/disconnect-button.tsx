@@ -23,6 +23,8 @@ export function DisconnectButton({
 
   const handleDisconnect = () => {
     if (activeWallet) {
+      void fetch("/api/merchant", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" }), keepalive: true }).catch(() => {});
       disconnect(activeWallet);
     }
   };

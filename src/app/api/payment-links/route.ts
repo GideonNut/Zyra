@@ -1,3 +1,5 @@
+import { personalReceiver } from "@/lib/merchant/gate";
+import { sessionOwner } from "@/lib/merchant/session";
 import { NextRequest, NextResponse } from "next/server";
 import {
   listStellarPaymentLinks,
@@ -18,6 +20,9 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const owner = await sessionOwner(request, companySlug);
+    if (!owner || (!companySlug && ((seller && seller.toLowerCase() !== owner) ||
+        (receiver && receiver !== await personalReceiver(owner))))) return NextResponse.json({ error: "Merchant sign-in required." }, { status: 403 });
     const [stellarLinks, thirdwebLinks] = await Promise.all([
       receiver || companySlug
         ? listStellarPaymentLinks({
@@ -33,7 +38,7 @@ export async function GET(request: NextRequest) {
         : Promise.resolve([]),
     ]);
 
-    const links = [...stellarLinks, ...thirdwebLinks].sort((a, b) =>
+    const links = [...stellarLinks, ...thirdwebLinks].filter(link => companySlug || !link.companySlug).sort((a, b) =>
       (b.createdAt || "").localeCompare(a.createdAt || "")
     );
 

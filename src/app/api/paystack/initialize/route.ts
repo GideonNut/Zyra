@@ -1,3 +1,5 @@
+import { getFirestoreInstance } from "@/lib/firestore";
+import { paymentOwner, blocked } from "@/lib/merchant/gate";
 import { issuePaystack } from "@/lib/invoice-registry/paystack";
 import { NextRequest, NextResponse } from 'next/server';
 import { saveCompanyInvoice } from '@/lib/company-invoice-storage';
@@ -7,6 +9,8 @@ import { hasMobileMoneyPaymentConfiguration } from '@/lib/payment-methods';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    const merchantOwner = await paymentOwner(request, body.companySlug, "paystack", body.merchantOwner);
+    if (!merchantOwner) return blocked();
     const { customerName, phoneNumber, amount, currency, description, email, companySlug, skipPayment, paymentMethod, selectedItems } = body;
 
     const isCashSale = paymentMethod === 'cash';
@@ -22,6 +26,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!/^[A-Z]{3}$/.test(currency) || typeof currency !== "string" ||
+        !/^\d{1,12}(?:\.\d{1,2})?$/.test(String(amount)) || Number(amount) <= 0 ||
+        (!isCashSale && !isCardPayment && !isMobileMoneyPayment)) {
+      return Response.json({ error: "Invalid payment amount, currency or method." }, { status: 400 });
+    }
     if (isCashSale || isManualMobileSale) {
       if (!companySlug) {
         return NextResponse.json(
@@ -111,6 +120,7 @@ export async function POST(request: NextRequest) {
           customer_name: customerName,
           phone_number: phoneNumber,
           description: description,
+          merchant_owner: merchantOwner,
           company_slug: companySlug || null,
           payment_method: paymentMethod,
           selectedItems: Array.isArray(selectedItems) ? selectedItems : [],
@@ -133,6 +143,11 @@ export async function POST(request: NextRequest) {
     if (!data.status || data.data?.reference !== reference) {
       return NextResponse.json({ error: "Paystack reference mismatch" }, { status: 502 });
     }
+    await getFirestoreInstance().collection("paystackAttempts").doc(reference).create({
+      id: reference, merchantOwner, companySlug: companySlug || null, method: paymentMethod,
+      domain: process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_live_") ? "live" : "test",
+      time: new Date().toISOString(), currency, amount: String(amountInKobo), status: "pending",
+    });
     await issuePaystack(reference, amountInKobo, currency, companySlug);
 
     return NextResponse.json({

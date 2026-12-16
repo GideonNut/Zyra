@@ -44,6 +44,7 @@ export interface StellarPaymentLink {
   title: string;
   description?: string;
   link: string;
+  stellarNetwork?: "testnet" | "public";
   stellarPayUri: string;
   receiver: string;
   amount: string;
@@ -58,6 +59,7 @@ export interface StellarPaymentLink {
     name: string;
   };
   companySlug?: string | null;
+  merchantOwner?: string;
   status: "paid" | "unpaid";
   paidAt?: string;
   stellarTxHash?: string;
@@ -84,6 +86,7 @@ export interface ThirdwebPaymentLink {
   networkName: string;
   networkExplorerUrl: string;
   companySlug?: string | null;
+  merchantOwner?: string;
   status: "paid" | "unpaid";
   paidAt?: string;
   transactionHash?: string;

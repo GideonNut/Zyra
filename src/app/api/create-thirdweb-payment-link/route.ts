@@ -1,3 +1,4 @@
+import { paymentOwner, blocked } from "@/lib/merchant/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { getBrandBySlug } from "@/lib/brand-storage";
 import { saveThirdwebPaymentLink } from "@/lib/payment-link-storage";
@@ -15,6 +16,8 @@ function toTokenAtomic(amount: string, decimals: number): string | null {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    const merchantOwner = await paymentOwner(request, body.companySlug, "thirdweb", body.merchantOwner);
+    if (!merchantOwner) return blocked();
     const { title, description, amount, seller, companySlug, chainId, currencySymbol } = body as {
       title?: string;
       description?: string;
@@ -37,6 +40,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "seller must be an EVM address" }, { status: 400 });
     }
 
+    if (seller.toLowerCase() !== merchantOwner) return blocked();
     const network = getThirdwebNetwork(chainId);
     const currency = getThirdwebCurrency(chainId, currencySymbol);
     if (!network || !currency) {
@@ -62,6 +66,7 @@ export async function POST(request: NextRequest) {
       new URL(request.url).origin;
     const link: Parameters<typeof saveThirdwebPaymentLink>[0] = {
       id,
+      merchantOwner,
       paymentProvider: "thirdweb",
       title: title.trim(),
       ...(description?.trim() ? { description: description.trim() } : {}),

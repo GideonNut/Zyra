@@ -1,3 +1,4 @@
+import { checkoutAllowed, blocked } from "@/lib/merchant/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { getFirestoreInstance, COLLECTIONS } from "@/lib/firestore";
 import {
@@ -14,6 +15,7 @@ export async function GET(
   try {
     const thirdwebLink = await getThirdwebPaymentLink(id);
     if (thirdwebLink) {
+      if (!await checkoutAllowed(thirdwebLink, "thirdweb")) return blocked();
       return NextResponse.json({ data: thirdwebLink });
     }
 
@@ -22,6 +24,7 @@ export async function GET(
       return NextResponse.json({ error: "Payment link not found" }, { status: 404 });
     }
 
+    if (!await checkoutAllowed(link, "stellar")) return blocked();
     let invoiceBreakdown: unknown;
     try {
       const db = getFirestoreInstance();

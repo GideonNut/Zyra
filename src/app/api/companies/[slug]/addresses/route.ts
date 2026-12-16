@@ -1,3 +1,4 @@
+import { isAdmin, loginRequired } from "@/lib/admin-session";
 import { NextRequest, NextResponse } from 'next/server';
 import { 
   getAllCompanyAddresses,
@@ -41,6 +42,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  if (!await isAdmin()) return loginRequired();
   try {
     const { slug } = await params;
     const body = await request.json();
@@ -74,6 +76,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  if (!await isAdmin()) return loginRequired();
   try {
     // Note: params is required by Next.js even if not used in GET params
     void params; // Suppress unused variable warning
@@ -115,6 +118,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  if (!await isAdmin()) return loginRequired();
   try {
     // Note: params is required by Next.js even if not used in GET params
     void params; // Suppress unused variable warning

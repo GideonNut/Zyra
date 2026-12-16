@@ -14,6 +14,9 @@ export async function GET(
       return NextResponse.json({ error: "Brand not found" }, { status: 404 });
     }
     
+    if (!await isAdmin() && brand.whatsapp) {
+      brand.whatsapp = { enabled: Boolean(brand.whatsapp.enabled) };
+    }
     return NextResponse.json(brand, {
       status: 200,
       headers: { "Content-Type": "application/json" },

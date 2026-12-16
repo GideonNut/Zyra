@@ -1,3 +1,4 @@
+import { paymentOwner, blocked, personalReceiver } from "@/lib/merchant/gate";
 import { NextRequest, NextResponse } from "next/server";
 import { saveCompanyCryptoInvoice } from "@/lib/crypto-invoice-storage";
 import { savePaymentLinkMeta, saveStellarPaymentLink } from "@/lib/payment-link-storage";
@@ -25,6 +26,8 @@ type FeeBreakdownBody = {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    const merchantOwner = await paymentOwner(request, body.companySlug, "stellar", body.merchantOwner);
+    if (!merchantOwner) return blocked();
     const { title, description, intent, feeBreakdown, companySlug, asset } = body as {
       title: string;
       description?: string;
@@ -46,6 +49,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (typeof intent.amount !== "string" || !/^[1-9]\d{0,15}$/.test(intent.amount) ||
+        !Number.isSafeInteger(Number(intent.amount))) {
+      return NextResponse.json({ error: "Invalid Stellar amount" }, { status: 400 });
+    }
     if (!isStellarPublicKey(intent.receiver)) {
       return NextResponse.json(
         { error: "Receiver must be a Stellar public key (G...)" },
@@ -53,6 +60,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!companySlug && intent.receiver !== await personalReceiver(merchantOwner)) return blocked();
     if (companySlug) {
       const brand = await getBrandBySlug(companySlug);
       const configuredReceiver = brand && (getStellarReceiver(brand.payment) || await companyTestnetReceiver(companySlug));
@@ -88,6 +96,8 @@ export async function POST(request: NextRequest) {
     });
 
     await saveStellarPaymentLink({
+      merchantOwner,
+      stellarNetwork: getStellarNetwork(),
       id,
       title,
       description,

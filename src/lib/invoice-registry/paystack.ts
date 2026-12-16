@@ -22,6 +22,7 @@ type Payment = {
   reference: string;
   amount: number;
   currency: string;
+  fees?: number;
   domain: string;
   channel: string;
   customer?: { customer_code?: string };
@@ -29,6 +30,7 @@ type Payment = {
   metadata?: {
     payment_method?: string;
     company_slug?: string;
+    merchant_owner?: string;
     customer_name?: string;
     description?: string;
     phone_number?: string;
@@ -73,7 +75,10 @@ export async function saveCharge(data: Payment) {
       }
     }
     tx.create(target, {
-      id, reference, paymentMethod, amount: String(amount), currency,
+      ...(typeof data.fees === "number" && Number.isSafeInteger(data.fees) && data.fees >= 0 && data.fees <= amount ?
+        { feeMinor: String(data.fees) } : {}),
+      domain, id, reference, paymentMethod, amount: String(amount), currency,
+      ...(metadata?.merchant_owner ? { merchantOwner: metadata.merchant_owner } : {}),
       ...(companySlug ? { companySlug } : {}),
       title: metadata?.customer_name || "Mobile Money Payment",
       description: metadata?.description || "Payment via Paystack - " + reference,

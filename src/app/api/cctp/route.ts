@@ -1,3 +1,4 @@
+import { checkoutAllowed } from "@/lib/merchant/gate";
 import { randomUUID } from "node:crypto";
 import { baseRpc, head, intentAction, recoveryMs, validHash, verifyBurn } from "@/lib/cctp/recovery";
 import { after } from "next/server";
@@ -11,7 +12,7 @@ import { preflight } from "@/lib/cctp/settle";
 
 export const maxDuration = 60;
 
-async function getOrder(id: string): Promise<Order | null> {
+async function getOrder(id: string, newPayment: boolean): Promise<Order | null> {
   if (!live && /^demo_[a-f0-9-]{36}$/.test(id) && process.env.CCTP_TESTNET_RECEIVER) {
     return { id, receiver: process.env.CCTP_TESTNET_RECEIVER, amount: "10000000" };
   }
@@ -19,6 +20,7 @@ async function getOrder(id: string): Promise<Order | null> {
   const link = await getStellarPaymentLink(id);
   if (!link || link.id !== id || link.status !== "unpaid" || link.asset !== "USDC" ||
       link.destinationToken.address !== getUsdcIssuer()) return null;
+  if (newPayment && !await checkoutAllowed(link, "stellar")) return null;
   return { id, amount: link.amount, receiver: link.receiver };
 }
 
@@ -63,7 +65,7 @@ export async function POST(request: Request) {
     if (action === "status") {
       return Response.json({ state: job?.state === "expired" || job?.state === "reverted" ? job.state : "open" });
     }
-    const order = await getOrder(id);
+    const order = await getOrder(id, action === "quote" || action === "intent");
     if (!order) return fail("This invoice is unavailable or already paid.", 409);
     const plan = await burnPlan(order);
     if (action === "quote") {

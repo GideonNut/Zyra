@@ -1,3 +1,4 @@
+import { sessionOwner } from "@/lib/merchant/session";
 import { NextResponse } from "next/server";
 import { getAllCompanyInvoices } from "@/lib/company-invoice-storage";
 
@@ -7,6 +8,7 @@ export async function GET(
 ) {
   try {
     const { slug } = await params;
+    if (!await sessionOwner(_req, slug)) return NextResponse.json({ error: "Merchant sign-in required." }, { status: 403 });
     const invoices = await getAllCompanyInvoices(slug);
     return NextResponse.json({ invoices });
   } catch (error) {

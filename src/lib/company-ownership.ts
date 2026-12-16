@@ -15,7 +15,7 @@ async function ownership(slug: string, action: "read" | "invite" | "claim", toke
     const brands = await tx.get(db.collection("brands").where("slug", "==", slug).limit(2));
     if (brands.size !== 1) return;
     const brand = brands.docs[0];
-    const instance = [brand.id, brand.createTime.seconds, brand.createTime.nanoseconds].join(":");
+    const instance = brand.data?.()?.registrationId ?? [brand.id, brand.createTime.seconds, brand.createTime.nanoseconds].join(":");
     const row = (await tx.get(ref)).data();
     if (row && row.instance !== instance) return;
     if (action === "read") return validOwner(row?.owner) ? row?.owner as string : undefined;

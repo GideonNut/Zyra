@@ -1,9 +1,11 @@
+import { isAdmin, loginRequired } from "@/lib/admin-session";
 import { NextResponse } from 'next/server';
 import { getAllBrands } from '@/lib/brand-storage';
 import { getAllCompanyInvoices } from '@/lib/company-invoice-storage';
 import { getAllCompanyCryptoInvoices } from '@/lib/crypto-invoice-storage';
 
 export async function GET() {
+  if (!await isAdmin()) return loginRequired();
   try {
     const brands = await getAllBrands();
     let totalCompanies = 0;

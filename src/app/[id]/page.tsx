@@ -72,7 +72,9 @@ export default function InvoicePage() {
       try {
         const response = await fetch(`/api/payment-link/${id}`);
         if (!response.ok) {
-          if (response.status === 404) {
+          if (response.status === 403) {
+            setError("Payments are paused until the merchant completes verification.");
+          } else if (response.status === 404) {
             setError("Invoice not found");
           } else {
             setError("Failed to load invoice");

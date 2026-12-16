@@ -1,3 +1,4 @@
+import { isAdmin, loginRequired } from "@/lib/admin-session";
 import { NextRequest, NextResponse } from 'next/server';
 import { getBrandBySlug } from '@/lib/brand-storage';
 import {
@@ -11,6 +12,7 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  if (!await isAdmin()) return loginRequired();
   try {
     const { slug } = await params;
     

@@ -4,6 +4,7 @@ import { nextBatch, validReference } from "@/lib/settlement-refs";
 import { ConnectButton } from "@/components/connect-button";
 import { DisconnectButton } from "@/components/disconnect-button";
 import { MerchantWalletNotice, useMerchantWallet } from "@/components/merchant-wallet";
+import { MerchantBar, MerchantLogin, useMerchant } from "@/components/merchant-access";
 import { PaymentForm } from "@/components/payment-form";
 import { useActiveAccount } from "thirdweb/react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -131,8 +132,10 @@ export default function Home() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
   const { brand, slug } = useBrand();
+  const access = useMerchant(slug);
+  const authorized = access.data?.authorized;
   const merchantWallet = useMerchantWallet(
-    slug && !brand ? undefined : account, slug, slug ? getStellarReceiver(brand?.payment) : undefined
+    !authorized || (slug && !brand) ? undefined : account, slug, slug ? getStellarReceiver(brand?.payment) : undefined
   );
   const stellarReceiver = merchantWallet.address;
   const isMainAppExperience = !slug;
@@ -239,7 +242,7 @@ export default function Home() {
   }, [account?.address, slug, stellarReceiver, fetchMobileMoneyInvoices]);
 
   useEffect(() => {
-    if (!account?.address) {
+    if (!account?.address || !authorized) {
       latestLoad.current++;
       previousDashboard.current = null;
       setPaymentLinks([]);
@@ -248,7 +251,7 @@ export default function Home() {
       return;
     }
     void fetchData();
-  }, [account?.address, brand?.id, fetchData]);
+  }, [account?.address, authorized, brand?.id, fetchData]);
 
   const invoiceRefs = useMemo(() => [...new Set([
     ...paymentLinks.map(link => link.id),
@@ -575,7 +578,7 @@ export default function Home() {
     try {
       const isPaystackInvoice = invoice.paymentMethod !== "crypto";
       const response = await fetch(`/api/invoice/${invoice.id}?type=${isPaystackInvoice ? "mobile_money" : "crypto"}${slug ? `&companySlug=${encodeURIComponent(slug)}` : ""}`, {
-        method: "DELETE",
+        method: "DELETE", headers: { "Content-Type": "application/json" },
       });
       const data = await response.json();
 
@@ -704,10 +707,11 @@ export default function Home() {
               <div className="bg-card border border-border rounded-lg p-8 shadow-lg">
                 <div className="text-center mb-8">
                   <h2 className="text-2xl font-bold mb-3">Try it out</h2>
-                  <p className="text-muted-foreground">Connect your wallet to start creating invoices</p>
+                  <p className="text-muted-foreground">Sign in to manage invoices or register a business</p>
                 </div>
 
                 <div className="space-y-4">
+                  <Link href="/onboarding" className="block rounded-lg bg-primary p-3 text-center text-sm font-medium text-primary-foreground">Register a business</Link>
                   <ConnectButton id="email" isEmailSignIn variant="outline" className="flex items-center justify-center gap-2 h-10 px-3 w-full">
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207" />
@@ -1138,6 +1142,8 @@ export default function Home() {
     );
   }
 
+  if (!access.data?.authorized) return <MerchantLogin access={access} />;
+
   if (loading) {
     return (
       <div className="min-h-screen bg-background">
@@ -1249,6 +1255,7 @@ export default function Home() {
           </div>
           <div className="flex items-center gap-2 md:gap-4">
             <ThemeToggle />
+            {access.data.state !== "approved" ? <Button asChild size="sm"><Link href="/kyc">Verify identity</Link></Button> :
             <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
               <DialogTrigger asChild>
                 <Button size="sm" className="text-xs md:text-sm">
@@ -1261,9 +1268,9 @@ export default function Home() {
                 <DialogHeader>
                   <DialogTitle>Create Invoice</DialogTitle>
                 </DialogHeader>
-                <PaymentForm receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />
+                <PaymentForm sandbox={access.data.mode === "sandbox"} testPaystack={access.data.testPaystack} receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />
               </DialogContent>
-            </Dialog>
+            </Dialog>}
 
             {/* Interest Form Dialog - Shows only on the main app experience after creating an invoice */}
             {isMainAppExperience && (
@@ -1302,13 +1309,14 @@ export default function Home() {
       <main className="p-4 md:p-8">
         <div className="mb-4 md:mb-6">
           <h1 className="text-3xl md:text-4xl font-bold tracking-tight mb-2 md:mb-3">
-            {salesDashboardMode ? "Sales Dashboard" : "Dashboard"}
+            {brand?.name || (salesDashboardMode ? "Sales Dashboard" : "Dashboard")}
           </h1>
           <p className="text-sm md:text-base text-muted-foreground">
             {salesDashboardMode
               ? "Track sales activity, invoices, and payments from one focused view"
               : "Manage your invoices and track payments"}
           </p>
+          <MerchantBar merchant={access.data} slug={slug} />
           <MerchantWalletNotice key={account.address + (slug || "")} account={account} slug={slug} wallet={merchantWallet} />
         </div>
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getFirestoreInstance } from "@/lib/firestore";
 import { saveCharge } from "@/lib/invoice-registry/paystack";
 
 export async function POST(request: NextRequest) {
@@ -33,6 +34,10 @@ export async function POST(request: NextRequest) {
 
     const data = await paystackResponse.json();
 
+    if (data.status && data.data?.reference === reference && ["failed", "abandoned"].includes(data.data.status)) {
+      const attempt = getFirestoreInstance().collection("paystackAttempts").doc(reference);
+      if ((await attempt.get()).exists) await attempt.update({ status: "failed" });
+    }
     // Check if payment was successful
     if (data.status && data.data?.status === 'success' && data.data.reference === reference) {
       await saveCharge(data.data);
