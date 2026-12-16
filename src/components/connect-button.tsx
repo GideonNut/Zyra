@@ -36,6 +36,8 @@ export function ConnectButton({
   const [codeSent, setCodeSent] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
 
+  const [notice, setNotice] = useState("");
+
   const handleConnect = () => {
     if (isEmailSignIn) {
       setShowEmailForm(true);
@@ -64,36 +66,32 @@ export function ConnectButton({
   };
 
   const handleSendCode = async () => {
-    if (!email || sendingCode || codeSent) return;
-    
+    if (!email.trim() || sendingCode || isConnecting) return;
     setSendingCode(true);
+    setNotice("");
     try {
-      await preAuthenticate({
-        client,
-        strategy: "email",
-        email,
-      });
+      await preAuthenticate({ client, strategy: "email", email: email.trim() });
+      setVerificationCode("");
       setCodeSent(true);
-    } catch (error) {
-      console.error("Failed to send verification code:", error);
+      setNotice("Check your email for a new sign-in code.");
+    } catch {
+      setNotice("We couldn’t send a code. Check your email address and try again.");
     } finally {
       setSendingCode(false);
     }
   };
 
   const handleEmailSignIn = async () => {
-    if (!email || !verificationCode) return;
-
-    connect(async () => {
+    if (!email.trim() || !verificationCode.trim() || isConnecting || sendingCode) return;
+    setNotice("");
+    const account = await connect(async () => {
       const wallet = inAppWallet();
       await wallet.connect({
-        client,
-        strategy: "email",
-        email,
-        verificationCode,
+        client, strategy: "email", email: email.trim(), verificationCode: verificationCode.trim(),
       });
       return wallet;
     });
+    if (!account) setNotice("We couldn’t verify that code. Try again or request a new code.");
   };
 
   const isConnected = isEmailSignIn ? activeWallet?.id === "inApp" : activeWallet?.id === id;
@@ -103,11 +101,14 @@ export function ConnectButton({
       <div className="space-y-2">
         <input
           type="email"
+          autoComplete="email"
+          aria-label="Email address"
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void handleSendCode(); } }}
           placeholder="Enter your email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="w-full px-3 py-2 border border-border rounded-md"
-          disabled={codeSent}
+          disabled={codeSent || sendingCode}
         />
         {!codeSent ? (
           <Button
@@ -123,6 +124,11 @@ export function ConnectButton({
           <>
             <input
               type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-label="Verification code"
+              disabled={isConnecting || sendingCode}
+              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void handleEmailSignIn(); } }}
               placeholder="Enter verification code"
               value={verificationCode}
               onChange={(e) => setVerificationCode(e.target.value)}
@@ -131,34 +137,28 @@ export function ConnectButton({
             <div className="flex gap-2">
               <Button
                 onClick={handleEmailSignIn}
-                disabled={isConnecting || !verificationCode}
+                disabled={isConnecting || sendingCode || !verificationCode.trim()}
                 variant={variant}
                 size={size}
                 className={cn(className, "flex-1")}
               >
-                {isConnecting ? "Connecting..." : "Sign In"}
+                {isConnecting ? "Signing you in…" : "Sign in"}
               </Button>
               <Button
-                onClick={async () => {
-                  setCodeSent(false);
-                  setVerificationCode("");
-                  // Wait a moment before allowing resend to prevent double sends
-                  await new Promise(resolve => setTimeout(resolve, 100));
-                  if (email) {
-                    await handleSendCode();
-                  }
-                }}
+                onClick={handleSendCode}
                 variant="outline"
                 size={size}
-                disabled={sendingCode}
+                disabled={sendingCode || isConnecting}
               >
                 {sendingCode ? "Sending..." : "Resend"}
               </Button>
             </div>
           </>
         )}
+        {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         <Button
           onClick={() => {
+            setNotice("");
             setShowEmailForm(false);
             setCodeSent(false);
             setSendingCode(false);
@@ -168,7 +168,7 @@ export function ConnectButton({
           variant="outline"
           size={size}
           className="w-full"
-          disabled={sendingCode}
+          disabled={sendingCode || isConnecting}
         >
           Cancel
         </Button>

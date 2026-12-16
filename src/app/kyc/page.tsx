@@ -34,8 +34,7 @@ export default function Verification() {
 
   useEffect(() => {
     if (!state || state === "approved" || busy) return;
-    const returned = new URLSearchParams(window.location.search).has("verificationSessionId");
-    const waiting = state === "pending" || state === "resume" || (returned && state === "unavailable");
+    const waiting = state === "pending" || state === "resume" || state === "unavailable";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
     let checking = false;

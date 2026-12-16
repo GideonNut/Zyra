@@ -95,9 +95,24 @@ test("signed signup, session replay protection, hosted decision checks and owner
   const local=req({action:"challenge"},"https://127.0.0.1:3227");
   local.headers.set("Host","127.0.0.1:3227");
   assert.equal((await POST(local)).status,200);
-  const {message}=await (await call("challenge")).json();
+  // Preview ingress terminates HTTPS before forwarding to Next over HTTP.
+  process.env.NEXT_PUBLIC_APP_URL = "https://zyra.test/";
+  const proxy = (body, origin = "https://zyra.test", site = "same-origin") => {
+    const headers = new Headers({"Content-Type":"application/json; charset=UTF-8",
+      "Sec-Fetch-Site":site, "X-Forwarded-Host":"evil.test"});
+    if (origin) headers.set("Origin",origin);
+    return POST(new Request("http://localhost:3000/api/merchant", {
+      method:"POST",headers,body:JSON.stringify({owner,...body}),
+    }));
+  };
+  for (const origin of ["https://evil.test","https://zyra.test.evil.test","http://zyra.test","null",""]) {
+    assert.equal((await proxy({action:"challenge"},origin)).status,403);
+  }
+  assert.equal((await proxy({action:"challenge"},"https://zyra.test","cross-site")).status,403);
+  const {message}=await (await proxy({action:"challenge"})).json();
+  assert.ok(message.startsWith("https://zyra.test\n"));
   const proof={signature:await wallet.signMessage({message})};
-  assert.equal((await call("login",proof)).status,200);
+  assert.equal((await proxy({action:"login",...proof})).status,200);
   const session=[...rows.values()][0];
   const expiry=session.expiresAt.getTime();
   session.expiresAt={toMillis:()=>expiry};
@@ -180,9 +195,26 @@ test("signed signup, session replay protection, hosted decision checks and owner
   });
   assert.equal((await (await call("start")).json()).url,decision.url);
   assert.equal((await status()).state,"pending");
+  const {GET:diditReturn}=await import("../src/app/api/merchant/kyc-return/route.ts");
+  const callback = (id=decision.session_id) => diditReturn(new Request(
+    "https://zyra.test/kyc?status=Approved&verificationSessionId="+id));
+  assert.equal((await callback()).headers.get("location"),"/kyc");
   const link={companySlug:company.slug,merchantOwner:owner,status:"unpaid",receiver:"G..."};
   assert.equal(await checkoutAllowed(link,"stellar"),false);
   decision.status="Approved";
+  assert.equal((await callback(crypto.randomUUID())).headers.get("location"),"/kyc");
+  const returned = await callback();
+  assert.equal(returned.status,303);
+  assert.equal(returned.headers.get("location"),"/c/new-shop");
+  assert.match(returned.headers.get("cache-control"),/no-store/);
+  const profileRow = rows.get("merchantProfiles/"+owner);
+  delete profileRow.slug;
+  assert.equal((await callback()).headers.get("location"),"/");
+  profileRow.slug=company.slug;
+  const cookieValue = jar.get("zyra-merchant");
+  jar.delete("zyra-merchant");
+  assert.equal((await callback()).headers.get("location"),"/kyc");
+  jar.set("zyra-merchant",cookieValue);
   assert.equal((await (await call("identity")).json()).state,"approved");
   assert.equal((await checkout(stellarId)).status,403);
   const {Keypair}=await import("@stellar/stellar-sdk/base");

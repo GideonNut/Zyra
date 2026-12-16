@@ -8,10 +8,15 @@ export const dynamic = "force-dynamic";
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 
 export async function POST(request: Request) {
-  if (!sameSite(request)) return fail("Invalid origin", 403);
+  if (!sameSite(request)) {
+    console.warn("Merchant request rejected: origin or content type");
+    return fail("Invalid origin", 403);
+  }
+  let stage = "request";
   try {
     const body = await request.json();
     const { action, owner, signature, slug } = body;
+    if (["challenge", "login", "session", "status", "logout"].includes(action)) stage = action;
     if (action === "logout") {
       await sessionOwner(request, null, true);
       return Response.json({});
@@ -19,7 +24,10 @@ export async function POST(request: Request) {
     if (!validOwner(owner)) return fail("Connect your wallet.");
     if (action === "challenge") return Response.json({ message: await challenge(request, owner) });
     if (action === "login") {
-      if (!await login(request, owner, signature)) return fail("Sign in again.", 401);
+      if (!await login(request, owner, signature)) {
+        console.warn("Merchant login rejected: challenge or proof invalid");
+        return fail("Sign in again.", 401);
+      }
       return Response.json({});
     }
     if (await sessionOwner(request) !== owner) return fail("Sign in to Zyra.", 401);
@@ -43,6 +51,7 @@ export async function POST(request: Request) {
     },
       { headers: { "Cache-Control": "private, no-store" } });
   } catch {
+    console.error("Merchant service failed during", stage);
     return fail("Could not reach the merchant service. Please try again.", 503);
   }
 }

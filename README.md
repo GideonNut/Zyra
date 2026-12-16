@@ -43,7 +43,7 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
 
 ## Tech Stack
 
-- **Frontend**: Next.js 15, React 19, TypeScript
+- **Frontend**: Next.js 16, React 19, TypeScript
 - **UI Components**: shadcn/ui, Tailwind CSS
 - **Crypto Payments**: Thirdweb cross-chain checkout, with business-selected receiving network and currency; existing Stellar invoices remain supported
 - **Mobile Money**: Paystack API integration
@@ -53,7 +53,7 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
 ## Getting Started
 
 1. Clone the repository
-2. Install dependencies: `npm install`
+2. Use Node.js 24 and pnpm 10 or 11 with [Socket Firewall](https://github.com/SocketDev/sfw-free). Run `sfw pnpm install --frozen-lockfile`. Always use `sfw pnpm add` and `sfw pnpm update` for dependency changes.
 3. Set up Firebase Firestore (see [FIREBASE_SETUP.md](./FIREBASE_SETUP.md) for detailed instructions)
 4. Set up environment variables:
    - `FIREBASE_PROJECT_ID`: Your Firebase project ID
@@ -63,7 +63,7 @@ Zyra is a comprehensive invoice management platform that supports multiple payme
   - `STELLAR_RECORDER_SECRET`: Funded Stellar secret key for on-chain records
    - `PAYSTACK_SECRET_KEY`: Your Paystack secret key
    - `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`: Your Paystack public key
-5. Run the development server: `npm run dev`
+5. Run the development server: `pnpm dev`
 6. Open [http://localhost:3000](http://localhost:3000) in your browser
 
 ## Environment Variables

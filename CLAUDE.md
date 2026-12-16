@@ -3,7 +3,8 @@
 ## Package Manager
 This project uses `pnpm` for package management.
 
-- Install dependencies: `pnpm install`
+- Install dependencies: `sfw pnpm install --frozen-lockfile`
+- Always use `sfw pnpm add` and `sfw pnpm update` for dependency changes.
 - Run development server: `pnpm dev`
 - Build project: `pnpm build`
 - Run linting: `pnpm lint`

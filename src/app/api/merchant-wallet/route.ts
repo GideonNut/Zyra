@@ -1,47 +1,33 @@
-import { Keypair, StrKey } from "@stellar/stellar-sdk/base";
-import { verifyEOASignature } from "thirdweb/auth";
 import { authorizedWallet } from "@/lib/merchant-wallet-store";
+import { sessionOwner } from "@/lib/merchant/session";
+import { validOwner, validSlug } from "@/lib/company-claim";
 import { getStellarNetwork } from "@/lib/stellar";
-import { bindingMessage } from "@/lib/testnet-wallet";
-import { createHash } from "node:crypto";
+import { provision } from "@/lib/testnet-custody";
+import { createHash, timingSafeEqual } from "node:crypto";
 
-const deny = () => Response.json({ error: "Invalid wallet proof" }, { status: 403 });
-const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+export const maxDuration = 60;
+const reply = (data: object, status = 200) =>
+  Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const deny = () => reply({ error: "Access denied" }, 403);
 
-// All requests are Testnet only. A registration cannot replace an existing receiver.
 export async function POST(request: Request) {
   if (getStellarNetwork() !== "testnet") return deny();
   try {
-    const { action, owner, slug, backup, signature, proof, token } = await request.json();
+    const { action, owner, slug, token } = await request.json();
+    if (!validOwner(owner) || (slug !== "" && !validSlug(slug)) ||
+        await sessionOwner(request) !== owner) return deny();
     const ref = await authorizedWallet(owner, slug);
-    if (!ref) {
-      return Response.json({ error: "Company owner required" }, { status: 403 });
-    }
-    if (action === "lookup") {
-      const doc = await ref.get();
-      return Response.json({ receiver: doc.data()?.receiver ?? null });
-    }
-    if (typeof token !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(token)) return deny();
-    if (action === "recover") {
-      const data = (await ref.get()).data();
-      if (!data || data.tokenHash !== tokenHash(token)) return deny();
-      const { receiver, encrypted, nonce } = data;
-      return Response.json({ receiver, encrypted, nonce }, { headers: { "Cache-Control": "no-store" } });
-    }
-    if (action !== "register" || !backup || typeof signature !== "string" ||
-      typeof proof !== "string") return deny();
-    const { receiver, encrypted, nonce } = backup;
-    if (typeof receiver !== "string" || !StrKey.isValidEd25519PublicKey(receiver) ||
-      typeof encrypted !== "string" || !/^[A-Za-z0-9+/]{64}$/.test(encrypted) ||
-      typeof nonce !== "string" || !/^[A-Za-z0-9+/]{16}$/.test(nonce)) return deny();
-    const message = await bindingMessage(owner, slug ? "company:" + slug : "personal", backup, token);
-    const valid = await verifyEOASignature({ address: owner, signature, message }).catch(() => false);
-    if (!valid || !Keypair.fromPublicKey(receiver).verify(Buffer.from(message), Buffer.from(proof, "base64"))) {
-      return deny();
-    }
-    await ref.create({ receiver, encrypted, nonce, tokenHash: tokenHash(token) });
-    return Response.json({ receiver });
+    if (!ref) return deny();
+    if (action === "provision") return reply(await provision(ref));
+
+    // Only existing browser-encrypted wallets have a recovery token.
+    if (action !== "recover" || typeof token !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(token)) return deny();
+    const data = (await ref.get()).data();
+    if (!data || data.format !== undefined || !/^[a-f0-9]{64}$/.test(data.tokenHash) ||
+        !timingSafeEqual(Buffer.from(data.tokenHash, "hex"), createHash("sha256").update(token).digest())) return deny();
+    const { receiver, encrypted, nonce } = data;
+    return reply({ receiver, encrypted, nonce });
   } catch {
-    return Response.json({ error: "Unable to save or load wallet. Retry setup." }, { status: 409 });
+    return reply({ error: "Payment setup unavailable. Retry in a minute." }, 503);
   }
 }

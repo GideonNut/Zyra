@@ -63,7 +63,7 @@ export default function Onboarding() {
     <h1 className="text-3xl font-semibold">Set up your business</h1>
     {access.data.slug ? <Link className="block underline" href={"/c/" + access.data.slug}>Open {access.data.name}</Link> :
       <form onSubmit={submit} className="grid gap-4 rounded-xl border bg-card p-5 text-sm">
-        <p>Your business name, logo and URL will be public. This wallet will own the business.</p>
+        <p>Your business name, logo and URL will be public. You’ll manage this business with the account you used to sign in.</p>
         <label>Business name<Input name="name" required minLength={2} maxLength={80} autoComplete="organization"
           onChange={e => { if (!edited) setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0,48).replace(/^-|-$/g, "")); }} /></label>
         <label>Business URL<Input name="slug" value={slug} required maxLength={48} pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]" title="3–48 lowercase letters, numbers or internal hyphens"

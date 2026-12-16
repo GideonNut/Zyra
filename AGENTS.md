@@ -1,5 +1,7 @@
 # Zyra development
 
+Always prefix pnpm with `sfw` when installing or upgrading dependencies, including `sfw pnpm install --frozen-lockfile`, `sfw pnpm add` and `sfw pnpm update`. If Socket Firewall is unavailable, restore it before proceeding.
+
 Use the relevant project skills in `.agents/skills/`. Always consult current official documentation for the systems you change, and cite it in the work summary. Treat skill examples as guidance. When sources disagree, verify against the primary specification, installed version and target network before proceeding. Clearly flag anything unverified.
 
 - For CCTP, read `cross-chain/SKILL.md` and `cross-chain/cctp.md`. Check [Circle's Stellar guide](https://developers.circle.com/cctp/references/stellar), [message layout](https://developers.circle.com/cctp/technical-guide), [contract addresses](https://developers.circle.com/cctp/references/stellar-contracts), and [Stellar's CCTP docs](https://developers.stellar.org/docs/tokens/cross-chain-transfers).

@@ -750,7 +750,7 @@ function Dashboard() {
 
                 <div className="mt-6 text-center">
                   <p className="text-sm text-muted-foreground">
-                    Secure connection through your wallet
+                    Sign in securely with your email or wallet
                   </p>
                 </div>
               </div>
@@ -1008,7 +1008,7 @@ function Dashboard() {
                         <span className="font-medium">Is Zyra secure?</span>
                       </AccordionTrigger>
                       <AccordionContent className="bg-muted/50 rounded-b-lg px-6 py-4 text-muted-foreground">
-                        Yes, Zyra uses bank-level encryption and security measures. We never store your payment credentials or private keys. All crypto transactions are handled through secure wallet connections, and mobile money payments are processed through trusted payment providers.
+                        Yes, Zyra uses bank-level encryption and security measures. Zyra encrypts managed Testnet wallet keys before storage. Mobile money payments are processed through payment providers.
                       </AccordionContent>
                     </AccordionItem>
                   </ScrollAnimate>
@@ -1308,12 +1308,12 @@ function Dashboard() {
 
             <div className="hidden sm:flex items-center gap-2 md:gap-3">
               <DisconnectButton variant="outline" size="sm" className="text-xs">
-                Disconnect
+                {access.email ? "Sign out" : "Disconnect"}
               </DisconnectButton>
             </div>
             <div className="sm:hidden">
               <DisconnectButton variant="outline" size="sm" className="text-xs px-2">
-                Disconnect
+                {access.email ? "Sign out" : "Disconnect"}
               </DisconnectButton>
             </div>
           </div>

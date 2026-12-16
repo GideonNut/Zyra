@@ -11,17 +11,30 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const options = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" };
 const sessions = () => getFirestoreInstance().collection("merchantSessions");
 
-// Next can normalize 127.0.0.1 to localhost in request.url. The HTTP Host
-// header preserves the exact browser authority, including the port.
+// A TLS-terminating proxy can change both the host and protocol seen by Next.
+// Bind the login message to the browser origin only after an exact match with
+// the configured HTTPS app. Never trust arbitrary forwarded host headers.
 function originOf(request: Request) {
+  const configured = process.env.NEXT_PUBLIC_APP_URL;
+  if (configured) {
+    try {
+      const app = new URL(configured);
+      if (app.protocol === "https:" && request.headers.get("origin") === app.origin) return app.origin;
+    } catch {
+      // A malformed configuration grants no additional origins.
+    }
+  }
+  // Next may normalize 127.0.0.1 to localhost. Keep the browser's port.
   const url = new URL(request.url);
   const host = request.headers.get("host") || url.host;
   return url.protocol + "//" + host.toLowerCase();
 }
 
 export function sameSite(request: Request) {
-  return request.headers.get("origin") === originOf(request) &&
-    request.headers.get("content-type")?.split(";")[0] === "application/json";
+  const site = request.headers.get("sec-fetch-site");
+  return (!site || site === "same-origin") &&
+    request.headers.get("origin") === originOf(request) &&
+    request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json";
 }
 
 function message(origin: string, owner: string, nonce: string) {

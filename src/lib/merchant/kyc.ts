@@ -35,11 +35,12 @@ function hosted(value: string) {
 }
 
 export type KycState = "unavailable" | "new" | "pending" | "resume" | "declined" | "expired" | "approved";
-export async function verification(owner: string, start = false): Promise<{ state: KycState; url?: string }> {
+export async function verification(owner: string, start = false, returnedId?: string): Promise<{ state: KycState; url?: string }> {
   if (!configured()) return { state: "unavailable" };
   const ref = profiles().doc(owner);
   const field = sessionField();
   const id = (await ref.get()).get(field);
+  if (returnedId !== undefined && returnedId !== id) return { state: "unavailable" };
   let state: KycState = "new";
   if (id) {
     // Never trust redirect parameters or browser-supplied status.

@@ -3,25 +3,18 @@
 import Link from "next/link";
 
 import { createContext, useContext, useRef, useCallback, useEffect, useState } from "react";
-import { useActiveAccount, useIsAutoConnecting } from "thirdweb/react";
+import { useActiveAccount, useActiveWallet, useIsAutoConnecting } from "thirdweb/react";
 import { ConnectButton, WalletConnectButton } from "./connect-button";
 import { DisconnectButton } from "./disconnect-button";
 import { Button } from "./ui/button";
 import type { KycState } from "@/lib/merchant/kyc";
 
+import { authenticate, loadSession, merchantRequest, MerchantRequestError } from "@/lib/merchant/client-session";
+export { merchantRequest };
+
 export type Merchant = {
   testPaystack?: boolean; name?: string; slug?: string; authorized: boolean; state?: KycState; mode: "sandbox" | "live";
 };
-export async function merchantRequest(action: string, owner: string, data = {}) {
-  const res = await fetch("/api/merchant", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...data, action, owner }),
-  });
-  const result = await res.json();
-  if (!res.ok) throw new Error(result.error || "Please try again.");
-  return result;
-}
-
 // Cache presentation data only for the connected account. Every private
 // endpoint still validates the HttpOnly session and business ownership.
 const SessionContext = createContext<Map<string, Merchant> | null>(null);
@@ -39,6 +32,8 @@ export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc"
   const generation = useRef(0);
   const invalidate = useCallback(() => { generation.current++; }, []);
   const account = useActiveAccount();
+  const wallet = useActiveWallet();
+  const email = wallet?.id === "inApp";
   const owner = account?.address.toLowerCase() || "";
   const key = owner + ":" + (slug || "");
   const [result, setResult] = useState<{ key: string; data?: Merchant; error?: string }>();
@@ -47,7 +42,10 @@ export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc"
     if (!owner) return;
     const id = ++generation.current;
     try {
-      const data: Merchant = await merchantRequest(view === "kyc" ? "status" : "session", owner, { slug });
+      const embedded = email ? () => {
+        if (id === generation.current) return wallet.getAccount();
+      } : undefined;
+      const data: Merchant = await loadSession(owner, slug, view === "kyc" ? "status" : "session", embedded);
       if (id !== generation.current) return;
       cache?.set(key, data);
       setResult({ key, data });
@@ -61,9 +59,17 @@ export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc"
     } catch (e) {
       if (id !== generation.current) return;
       cache?.delete(key);
-      setResult({ key, error: e instanceof Error ? e.message : "Sign in again." });
+      if (email) {
+        if (e instanceof MerchantRequestError) console.warn("Sign-in failed", e.action, e.status);
+        else console.warn("Email sign-in interrupted");
+      }
+      const needsLogin = e instanceof MerchantRequestError && e.status === 401;
+      const error = needsLogin && !email ? "Confirm sign-in to continue." :
+        needsLogin && e.action !== "login" ? "We couldn’t keep you signed in. Allow cookies for this site and try again." :
+        "We couldn’t finish signing you in. Please try again.";
+      setResult({ key, error });
     }
-  }, [key, owner, slug, cache, view]);
+  }, [key, owner, slug, cache, view, email, wallet]);
   useEffect(() => {
     setMounted(true);
     setResult(undefined);
@@ -74,9 +80,7 @@ export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc"
     if (!account || busy) return;
     setBusy(true);
     try {
-      const { message } = await merchantRequest("challenge", owner);
-      const signature = await account.signMessage({ message });
-      await merchantRequest("login", owner, { signature });
+      if (!email) await authenticate(account);
       await refresh();
     } catch {
       setResult({ key, error: "Could not sign in. Confirm the wallet message and try again." });
@@ -85,7 +89,7 @@ export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc"
   const current = result?.key === key ? result : undefined;
   const data = current ? current.data : view !== "kyc" && owner ? cache?.get(key) : undefined;
   const restoring = !mounted || (!owner ? connecting : !current && !data);
-  return { owner, restoring, data, error: current?.error, signIn, busy, refresh };
+  return { owner, email, restoring, data, error: current?.error, signIn, busy, refresh };
 }
 
 export function MerchantSkeleton({ title = "Zyra" }: { title?: string }) {
@@ -107,6 +111,16 @@ export function MerchantLogin({ access }: { access: ReturnType<typeof useMerchan
       <ConnectButton id="io.metamask" className="w-full" variant="outline">Connect MetaMask</ConnectButton>
       <WalletConnectButton />
       <Link href="/" className="block text-sm underline">Other wallets</Link>
+    </> : access.email ? <>
+      {access.data && !access.data.authorized ?
+        <p>This email doesn’t have access to this business. Sign in with the email you used to register it.</p> :
+        <>
+          <p role="alert">{access.error}</p>
+          <Button className="w-full" disabled={access.busy} onClick={access.signIn}>
+            {access.busy ? "Signing you in…" : "Try again"}
+          </Button>
+        </>}
+      <DisconnectButton className="w-full">Use another email</DisconnectButton>
     </> : <>
       <p className="break-all text-sm text-muted-foreground">{access.owner}</p>
       {access.data && !access.data.authorized ? <p>Only the registered owner can open this business. Switch wallets or contact Zyra if your company has no owner yet.</p> :

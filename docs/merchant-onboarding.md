@@ -12,10 +12,10 @@ This release requires a verified wallet owner and a fresh provider approval befo
 
 ## Merchant walkthrough
 
-1. Choose **Register a business** or open `/onboarding`. Use email OTP or connect a signing wallet, then approve the wallet login message. The server consumes a single-use challenge and sets an eight-hour HTTP-only session cookie.
+1. Choose **Register a business** or open `/onboarding`. Enter the code sent to your email to sign in. Zyra completes the ownership challenge in the background for email accounts. External wallet users approve a sign-in message in their wallet. The server consumes a single-use challenge and sets an eight-hour HTTP-only session cookie.
 2. Enter business name, category, contact email, phone and business URL. A logo is optional. The public brand and owner record are created atomically. Contact information stays in the private profile. Each wallet can self-register one business. An individual can also use the personal dashboard.
 3. On `/kyc`, continue to Didit or open the dashboard while payments are locked. The server uses a pseudonymous wallet reference and saves the provider session ID. It checks the decision directly against the session, environment, workflow and wallet reference. It ignores browser status parameters. ID images and biometrics stay with Didit. A missing or unreadable decision locks payments.
-4. After approval open `/c/<slug>`. Approve the [Stellar Testnet wallet setup](merchant-wallets.md) prompts and securely back up the key. Create a test invoice. Check that another wallet cannot use that company's dashboard. Customers do not need a merchant KYC session. The fixed-recipient CCTP demo remains separate from merchant payments.
+4. After approval open `/c/<slug>`. Check that [automatic Stellar Testnet wallet setup](merchant-wallets.md) completed in Payment settings. Create a test invoice. Check that another wallet cannot use that company's dashboard. Customers do not need a merchant KYC session. The fixed-recipient CCTP demo remains separate from merchant payments.
 5. Select **Daily sales** and choose a Ghana calendar date. Review sales and choose **Close sales**. Confirm once. Reopening that date returns the same report. Download a CSV at any time. No scheduler, withdrawal, transfer or wallet signature is involved in closing.
 
 ## Accounting
