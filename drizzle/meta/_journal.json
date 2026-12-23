@@ -134,6 +134,13 @@
       "when": 1798048204725,
       "tag": "0018_merchant_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798048204726,
+      "tag": "0019_shop_terms",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 "use client";
+import { SelectControl } from "@/design-system/select";
 import { useState } from "react";
 import { money, summarize } from "@/lib/merchant/analytics";
 import type { Invoice } from "@/lib/invoice-filtering";
@@ -69,24 +70,26 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
       <div className="insight-filters">
         <label>
           Currency
-          <select value={asset} onChange={(e) => setAsset(e.target.value)}>
-            <option value="GHS">Ghana cedi</option>
-            <option value="USDC-Base">USDC on Base</option>
-            <option value="USDC-Stellar">USDC on Stellar</option>
-          </select>
+          <SelectControl
+            value={asset}
+            onChange={setAsset}
+            options={[
+              { value: "GHS", label: "Ghana cedi" },
+              { value: "USDC-Base", label: "USDC on Base" },
+              { value: "USDC-Stellar", label: "USDC on Stellar" },
+            ]}
+          />
         </label>
         <label>
           Period
-          <select
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-          >
-            {[7, 14, 30].map((n) => (
-              <option key={n} value={n}>
-                {n} days
-              </option>
-            ))}
-          </select>
+          <SelectControl
+            value={String(days)}
+            onChange={(value) => setDays(Number(value))}
+            options={[7, 14, 30].map((n) => ({
+              value: String(n),
+              label: n + " days",
+            }))}
+          />
         </label>
         <label>
           Ending on

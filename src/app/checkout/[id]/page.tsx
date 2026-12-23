@@ -31,6 +31,8 @@ type Order = {
   business: string;
   title: string;
   dueDate?: string;
+  discountMinor?: string;
+  taxMinor?: string;
   amount: string;
   asset: string;
   decimals: number;
@@ -186,6 +188,9 @@ function Checkout({ id }: { id: string }) {
               <p>{money(BigInt(order.amount), order.asset)}</p>
             </div>
             <div className="receipt-details">
+              {(order.discountMinor||order.taxMinor)&&<div><span>Subtotal</span><strong>{money(BigInt(order.amount)+BigInt(order.discountMinor||0)-BigInt(order.taxMinor||0),order.asset)}</strong></div>}
+              {order.discountMinor&&<div><span>Discount</span><strong>−{money(BigInt(order.discountMinor),order.asset)}</strong></div>}
+              {order.taxMinor&&<div><span>Tax</span><strong>{money(BigInt(order.taxMinor),order.asset)}</strong></div>}
               <div>
                 <span>Payment method</span>
                 <strong>

@@ -11,7 +11,7 @@ select b.id,b.slug,b.name,b.category,b.created_at as "createdAt",
        (select count(*)::int from zyra.wallets where book_id=k.id) as "legacyWallets"
 from zyra.businesses b join zyra.books k on k.business_id=b.id and k.environment='test'
 cross join lateral (
- select count(distinct invoice_id)::int paid,
+ select count(distinct invoice_id) filter(where exists(select from zyra.sales s where s.invoice_id=payments.invoice_id))::int paid,
  (coalesce(sum(amount),0)/100)::numeric(80,2)::text ghs, max(confirmed_at) last
  from zyra.payments where book_id=k.id and state='confirmed' and asset='GHS'
 ) receipts

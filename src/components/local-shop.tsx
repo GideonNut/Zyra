@@ -1,4 +1,6 @@
 "use client";
+import { pesewas, useTerms } from "./invoice-terms";
+import { SelectControl } from "@/design-system/select";
 import {
   Mail,
   LayoutDashboard,
@@ -39,9 +41,13 @@ type Product = InventoryItem & {
   sku: string;
   priceMinor: string;
   minimum?: number;
+  category?: string;
+  parentSku?: string;
+  variant?: string;
 };
 type Snapshot = {
   createdInvoiceId?: string;
+  receiptBrand?: { accent?: string; note?: string };
   preferences?: { category: string; accent?: string; note?: string };
   preferredMethod?: string;
   wallets?: { chain: "evm" | "stellar"; address: string }[];
@@ -465,16 +471,13 @@ function LocalRegistration({
         </label>
         <label>
           Business type
-          <select
-            className={selectStyle}
+          <SelectControl
             name="kind"
             value={kind}
             disabled={busy}
-            onChange={(event) => setKind(event.target.value)}
-          >
-            <option value="individual">Individual</option>
-            <option value="registered">Registered business</option>
-          </select>
+            onChange={setKind}
+            options={businessTypes}
+          />
         </label>
         <label>
           Contact email
@@ -582,17 +585,14 @@ function LocalVerification({ shop }: { shop: Shop }) {
             {hosted && !shop.data?.businessKind && (
               <label>
                 Business type
-                <select
-                  className={selectStyle}
+                <SelectControl
                   name="kind"
                   required
+                  placeholder="Choose business type"
                   value={selectedKind}
-                  onChange={(event) => setSelectedKind(event.target.value)}
-                >
-                  <option value="">Choose business type</option>
-                  <option value="individual">Individual</option>
-                  <option value="registered">Registered business</option>
-                </select>
+                  onChange={setSelectedKind}
+                  options={businessTypes}
+                />
               </label>
             )}
             <label>
@@ -725,13 +725,17 @@ function LocalVerification({ shop }: { shop: Shop }) {
               </label>
               <label>
                 Simulated decision
-                <select name="decision" className={selectStyle}>
-                  {state === "pending" && (
-                    <option value="approved">Approve</option>
-                  )}
-                  <option value="declined">Decline</option>
-                  <option value="expired">Expire</option>
-                </select>
+                <SelectControl
+                  name="decision"
+                  key={state}
+                  options={[
+                    ...(state === "pending"
+                      ? [{ value: "approved", label: "Approve" }]
+                      : []),
+                    { value: "declined", label: "Decline" },
+                    { value: "expired", label: "Expire" },
+                  ]}
+                />
               </label>
               {error && <p role="alert">{error}</p>}
               <Button disabled={busy}>Save test decision</Button>
@@ -1000,18 +1004,16 @@ function minor(value: string, decimals = 2) {
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole + fraction.padEnd(decimals, "0")).toString();
 }
-function Fields({ products }: { products: Product[] }) {
-  return (
-    <>
-      {products.map((p) => (
-        <option key={p.id} value={p.sku}>
-          {p.name} at GH₵{p.price} ({p.quantity} in stock)
-        </option>
-      ))}
-    </>
-  );
+const businessTypes = [
+  { value: "individual", label: "Individual" },
+  { value: "registered", label: "Registered business" },
+];
+function productOptions(products: Product[]) {
+  return products.map((p) => ({
+    value: p.sku,
+    label: p.name + " at GH₵" + p.price + " (" + p.quantity + " in stock)",
+  }));
 }
-const selectStyle = "block w-full min-w-0 rounded-md border bg-background p-2";
 export function ShopSignOut({ shop }: { shop: Shop }) {
   return (
     <Button
@@ -1058,22 +1060,19 @@ export function LocalTools({
       {connected && shop.data && shop.data.businesses.length > 1 && (
         <label>
           Business
-          <select
-            className={selectStyle}
+          <SelectControl
             value={shop.data.slug}
             disabled={shop.busy}
-            onChange={(e) => {
-              void authPost("resume", { slug: e.target.value })
+            onChange={(slug) => {
+              void authPost("resume", { slug })
                 .then(sessionChanged)
                 .catch(() => shop.setError("Could not switch businesses."));
             }}
-          >
-            {shop.data.businesses.map((b) => (
-              <option key={b.slug} value={b.slug}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+            options={shop.data.businesses.map((b) => ({
+              value: b.slug,
+              label: b.name,
+            }))}
+          />
         </label>
       )}
       <nav className="work-actions" aria-label="Merchant navigation">
@@ -1092,6 +1091,16 @@ export function LocalTools({
         >
           <Mail />
           Notifications
+          {shop.can("stock.read") &&
+            shop.data?.products.some(
+              (p) => Number(p.quantity ?? 0) <= Number(p.minimum ?? 0),
+            ) && (
+              <span
+                className="inventory-dot"
+                aria-label="Low stock"
+                role="img"
+              />
+            )}
         </a>
         {shop.can("sales.read") && (
           <a
@@ -1181,6 +1190,11 @@ export function LocalInvoice({
         BigInt(/^[1-9]\d{0,11}$/.test(l.quantity) ? l.quantity : 0),
     BigInt(0),
   );
+  const [custom, setCustom] = useState("");
+  const terms = useTerms(
+    lines.length ? amount : pesewas(custom),
+    method === "cash" || method === "manual_mobile_money",
+  );
   const available = products.filter((p) => !lines.some((l) => l.sku === p.sku));
   return (
     <form
@@ -1199,6 +1213,7 @@ export function LocalInvoice({
           await shop.run(
             {
               action: "invoice",
+              ...(!cryptoPayment ? terms.fields : {}),
               ...(fields.get("dueDate")
                 ? { dueDate: fields.get("dueDate") }
                 : {}),
@@ -1219,19 +1234,12 @@ export function LocalInvoice({
     >
       <label>
         Payment method
-        <select
-          value={method}
-          onChange={(e) => setMethod(e.target.value)}
+        <SelectControl
           name="method"
-          className={selectStyle}
-        >
-          <option value="cash">Cash</option>
-          <option value="manual_mobile_money">Manual MoMo</option>
-          <option value="mobile_money">Online MoMo</option>
-          <option value="card">Card</option>
-          <option value="stellar">USDC on Stellar</option>
-          <option value="base">USDC on Base</option>
-        </select>
+          value={method}
+          onChange={setMethod}
+          options={methods}
+        />
       </label>
       <label>
         Invoice title
@@ -1255,23 +1263,19 @@ export function LocalInvoice({
           <div className="grid gap-2 work-inset" key={line.sku}>
             <label>
               Product {index + 1}
-              <select
-                className={selectStyle}
+              <SelectControl
                 value={line.sku}
-                onChange={(e) =>
+                onChange={(sku) =>
                   setLines(
-                    lines.map((l, n) =>
-                      n === index ? { ...l, sku: e.target.value } : l,
-                    ),
+                    lines.map((l, n) => (n === index ? { ...l, sku } : l)),
                   )
                 }
-              >
-                <Fields
-                  products={products.filter(
+                options={productOptions(
+                  products.filter(
                     (p) => p.sku === line.sku || available.includes(p),
-                  )}
-                />
-              </select>
+                  ),
+                )}
+              />
             </label>
             <div className="flex items-end gap-2">
               <label>
@@ -1300,31 +1304,42 @@ export function LocalInvoice({
             </div>
           </div>
         ))}
-      {!cryptoPayment && available.length > 0 && lines.length < 100 && (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            setLines([...lines, { sku: available[0].sku, quantity: "1" }])
-          }
-        >
-          Add product
-        </Button>
-      )}
-      {!cryptoPayment && lines.length ? (
-        <div className="flex justify-between items-center">
-          <strong>
-            Total GH₵{String(amount / BigInt(100))}.
-            {String(amount % BigInt(100)).padStart(2, "0")}
-          </strong>
-          <Button type="button" variant="ghost" onClick={() => setLines([])}>
-            Custom amount
-          </Button>
+      {!cryptoPayment && (
+        <div className="term-buttons">
+          {!cryptoPayment && available.length > 0 && lines.length < 100 && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setLines([...lines, { sku: available[0].sku, quantity: "1" }])
+              }
+            >
+              Add product
+            </Button>
+          )}
+          {!!lines.length && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setLines([])}
+            >
+              Custom amount
+            </Button>
+          )}
         </div>
-      ) : (
+      )}
+      {(cryptoPayment || !lines.length) && (
         <label>
           Amount ({cryptoPayment ? "USDC" : "GHS"})
           <Input
+            key={cryptoPayment ? "usdc" : "ghs"}
+            {...(!cryptoPayment
+              ? {
+                  value: custom,
+                  onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                    setCustom(e.target.value),
+                }
+              : {})}
             name="amount"
             placeholder="0.00"
             inputMode="decimal"
@@ -1337,15 +1352,18 @@ export function LocalInvoice({
           />
         </label>
       )}
+      {!cryptoPayment && terms.controls}
       {shop.error && <p role="alert">{shop.error}</p>}
-      <p className="work-note work-inset">
-        {method === "cash" || method === "manual_mobile_money"
-          ? "Record payment when the customer pays."
-          : shop.data?.approved
-            ? "Share the invoice link with your customer after saving."
-            : "Verify your identity before accepting online payments."}
-      </p>
-      <Button disabled={shop.busy}>
+      {!shop.data?.approved &&
+        (cryptoPayment || method === "card" || method === "mobile_money") && (
+          <p className="work-note work-inset">
+            Verify your identity before accepting online payments.
+          </p>
+        )}
+      <Button
+        className="w-full"
+        disabled={shop.busy || (!cryptoPayment && !!terms.error)}
+      >
         {shop.busy ? "Saving…" : "Save invoice"}
       </Button>
     </form>
@@ -1489,16 +1507,15 @@ function Team({ shop }: { shop: Shop }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select
-            className={selectStyle}
+          <SelectControl
             aria-label="Membership"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            {["All", "Active", "Pending", "Suspended"].map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
+            onChange={setFilter}
+            options={["All", "Active", "Pending", "Suspended"].map((value) => ({
+              label: value,
+              value,
+            }))}
+          />
         </div>
         {!!shop.data?.team.length && !members.length && (
           <p className="daily-empty">No matching members.</p>
@@ -1638,16 +1655,18 @@ function Team({ shop }: { shop: Shop }) {
           </label>
           <label>
             Role
-            <select
+            <SelectControl
               name="role"
               value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className={selectStyle}
-            >
-              <option value="staff">Staff</option>
-              {owner && <option value="admin">Admin</option>}
-            </select>
+              onChange={setRole}
+              disabled={!owner}
+              options={[
+                { value: "staff", label: "Staff" },
+                ...(owner ? [{ value: "admin", label: "Admin" }] : []),
+              ]}
+            />
           </label>
+          {!owner && <input type="hidden" name="role" value="staff" />}
           <p className="work-inset" role="status">
             {role === "admin"
               ? "Manage Staff, inventory and sales, view reports and close the day. Payment settings stay with the Owner."
@@ -1671,6 +1690,30 @@ function Team({ shop }: { shop: Shop }) {
 function Stock({ shop }: { shop: Shop }) {
   const products = shop.data?.products ?? [];
   const manage = shop.can("stock.manage");
+  const categories = Array.from(
+    new Set(products.map((p) => p.category).filter((c): c is string => !!c)),
+  ).sort();
+  const [category, setCategory] = useState("");
+  const [parent, setParent] = useState<Product>();
+  function categoryField(current = "") {
+    return (
+      <label>
+        Category
+        <Input
+          list="category-options"
+          name="category"
+          maxLength={60}
+          defaultValue={current}
+          placeholder="Choose or enter a category"
+        />
+        <datalist id="category-options">
+          {categories.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+      </label>
+    );
+  }
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [details, setDetails] = useState<Product>();
@@ -1687,10 +1730,12 @@ function Stock({ shop }: { shop: Shop }) {
   }
   const filtered = products.filter(
     (p) =>
+      (!category || category === p.category) &&
       (level === "All" || state(p) === level) &&
       (p.name + " " + p.sku).toLowerCase().includes(query.trim().toLowerCase()),
   );
-  function edit(sku: string) {
+  function edit(sku: string, base?: Product) {
+    setParent(base);
     shop.setError("");
     setDelta("");
     setEditing(sku);
@@ -1731,7 +1776,20 @@ function Stock({ shop }: { shop: Shop }) {
           </label>
         </div>
         <div className="work-card daily-transactions">
-          <h2>Products</h2>
+          <div className="catalog-top">
+            <h2>Products</h2>
+            {categories.length > 0 && (
+              <SelectControl
+                aria-label="Filter by category"
+                value={category}
+                onChange={setCategory}
+                options={[
+                  { value: "", label: "All categories" },
+                  ...categories.map((c) => ({ value: c, label: c })),
+                ]}
+              />
+            )}
+          </div>
           <div className="work-filters-row stock-filters">
             {["All", "Low stock", "Out of stock", "In stock"].map((v) => (
               <Button
@@ -1742,7 +1800,13 @@ function Stock({ shop }: { shop: Shop }) {
               >
                 <span>{v}</span>
                 <span className="stock-count">
-                  {products.filter((p) => v === "All" || state(p) === v).length}
+                  {
+                    products.filter(
+                      (p) =>
+                        (!category || category === p.category) &&
+                        (v === "All" || state(p) === v),
+                    ).length
+                  }
                 </span>
               </Button>
             ))}
@@ -1755,14 +1819,17 @@ function Stock({ shop }: { shop: Shop }) {
             </p>
           )}
           {filtered.map((p) => (
-            <div key={p.id} className="management-row">
+            <div key={p.id} className="management-row catalog-row">
               <div className="product-name">
                 <span>
                   <Package size={22} />
                 </span>
                 <div>
                   <strong>{p.name}</strong>
-                  <small>SKU {p.sku}</small>
+                  <small className="sku-detail">
+                    <span>{p.sku}</span>
+                    {p.category && <span>{p.category}</span>}
+                  </small>
                 </div>
               </div>
               <div>
@@ -1782,6 +1849,12 @@ function Stock({ shop }: { shop: Shop }) {
               </div>
               {manage && (
                 <div className="daily-controls">
+                  {!p.parentSku && (
+                    <Button variant="outline" onClick={() => edit("", p)}>
+                      <Plus />
+                      Add variant
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     onClick={() => {
@@ -1808,7 +1881,6 @@ function Stock({ shop }: { shop: Shop }) {
             if (!v) setDetails(undefined);
           }}
           title="Edit product"
-          hint="Price changes apply to future invoices. Set the quantity at which stock runs low."
         >
           {details && (
             <form
@@ -1822,6 +1894,7 @@ function Stock({ shop }: { shop: Shop }) {
                     action: "editProduct",
                     sku: details.sku,
                     name: form.get("name"),
+                    category: form.get("category"),
                     priceMinor: minor(String(form.get("price"))),
                     minimum: form.get("minimum"),
                   })
@@ -1838,6 +1911,7 @@ function Stock({ shop }: { shop: Shop }) {
                   defaultValue={details.name}
                 />
               </label>
+              {categoryField(details.category)}
               <label>
                 Unit price (GHS)
                 <Input
@@ -1870,11 +1944,11 @@ function Stock({ shop }: { shop: Shop }) {
           onOpenChange={(v) => {
             if (!v) setEditing(null);
           }}
-          title={adjust ? "Adjust stock" : "New product"}
+          title={
+            adjust ? "Adjust stock" : parent ? "Add variant" : "New product"
+          }
           hint={
-            adjust
-              ? "Use a positive quantity to add units or a negative quantity to remove them."
-              : "Enter the price and cost in Ghana cedis."
+            adjust ? "Enter a negative quantity to remove units." : parent?.name
           }
         >
           <form
@@ -1897,13 +1971,29 @@ function Stock({ shop }: { shop: Shop }) {
                   : {
                       action: "product",
                       sku,
-                      name: field("name"),
+                      name: parent
+                        ? parent.name
+                            .slice(0, 159 - field("variant").length)
+                            .trimEnd() +
+                          " " +
+                          field("variant")
+                        : field("name"),
+                      ...(parent
+                        ? { parentSku: parent.sku, variant: field("variant") }
+                        : { category: field("category") }),
+                      minimum: field("minimum"),
+                      opening: field("opening"),
                       priceMinor: minor(field("price")),
                       costMinor: minor(field("cost")),
                     },
               );
               if (saved) {
                 form.reset();
+                if (!adjust) {
+                  setQuery("");
+                  setCategory("");
+                  setLevel("All");
+                }
                 setEditing(null);
               }
             }}
@@ -1912,15 +2002,13 @@ function Stock({ shop }: { shop: Shop }) {
               <>
                 <label>
                   Product
-                  <select
+                  <SelectControl
                     name="sku"
-                    value={editing ?? ""}
-                    onChange={(e) => edit(e.target.value)}
                     required
-                    className={selectStyle}
-                  >
-                    <Fields products={products} />
-                  </select>
+                    value={editing ?? ""}
+                    onChange={edit}
+                    options={productOptions(products)}
+                  />
                 </label>
                 <label>
                   Quantity change
@@ -1951,40 +2039,82 @@ function Stock({ shop }: { shop: Shop }) {
               </>
             ) : (
               <>
-                <label>
-                  Product name
-                  <Input name="name" required />
-                </label>
+                {parent ? (
+                  <label>
+                    Variant
+                    <Input
+                      name="variant"
+                      required
+                      maxLength={60}
+                      placeholder="e.g. Large, blue"
+                    />
+                  </label>
+                ) : (
+                  <>
+                    <label>
+                      Product name
+                      <Input name="name" required maxLength={160} />
+                    </label>
+                    {categoryField()}
+                  </>
+                )}
                 <label>
                   SKU
-                  <Input name="sku" required />
+                  <Input name="sku" maxLength={64} required />
                 </label>
-                <label>
-                  Unit price (GHS)
-                  <Input
-                    name="price"
-                    inputMode="decimal"
-                    required
-                    pattern="[0-9]+([.][0-9]{1,2})?"
-                  />
-                </label>
-                <label>
-                  Unit cost (GHS)
-                  <Input
-                    name="cost"
-                    inputMode="decimal"
-                    required
-                    defaultValue="0"
-                    pattern="[0-9]+([.][0-9]{1,2})?"
-                  />
-                </label>
+                <div className="stock-fields">
+                  <label>
+                    Unit price (GHS)
+                    <Input
+                      name="price"
+                      inputMode="decimal"
+                      required
+                      defaultValue={parent?.price}
+                      pattern="[0-9]{1,12}([.][0-9]{1,2})?"
+                    />
+                  </label>
+                  <label>
+                    Unit cost (GHS)
+                    <Input
+                      name="cost"
+                      inputMode="decimal"
+                      required
+                      defaultValue="0"
+                      pattern="[0-9]{1,12}([.][0-9]{1,2})?"
+                    />
+                  </label>
+                  <label>
+                    Opening stock
+                    <Input
+                      name="opening"
+                      inputMode="numeric"
+                      required
+                      defaultValue="0"
+                      pattern="[0-9]{1,12}"
+                    />
+                  </label>
+                  <label>
+                    Low stock at
+                    <Input
+                      name="minimum"
+                      inputMode="numeric"
+                      required
+                      defaultValue={parent?.minimum ?? 0}
+                      pattern="[0-9]{1,12}"
+                    />
+                  </label>
+                </div>
               </>
             )}
-            <Button disabled={shop.busy}>
-              {adjust ? "Save adjustment" : "Save product"}
+            {shop.error && <p role="alert">{shop.error}</p>}
+            <Button className="w-full" disabled={shop.busy}>
+              {adjust
+                ? "Save adjustment"
+                : parent
+                  ? "Save variant"
+                  : "Save product"}
             </Button>
           </form>
-          {shop.error && <p role="alert">{shop.error}</p>}
         </Panel>
       )}
     </div>
@@ -1996,9 +2126,9 @@ const methods = [
   ["manual_mobile_money", "Manual MoMo"],
   ["mobile_money", "Online MoMo"],
   ["card", "Card"],
-  ["base", "USDC on Base"],
   ["stellar", "USDC on Stellar"],
-];
+  ["base", "USDC on Base"],
+].map(([value, label]) => ({ value, label }));
 function BusinessSettings({ shop }: { shop: Shop }) {
   const data = shop.data!;
   const [accent, setAccent] = useState(data.preferences?.accent || "blue");
@@ -2051,16 +2181,12 @@ function BusinessSettings({ shop }: { shop: Shop }) {
           {data.role === "owner" && (
             <label>
               Default payment method
-              <select
+              <SelectControl
                 name="method"
                 defaultValue={data.preferredMethod || "cash"}
-              >
-                {methods.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                onChange={() => setStatus("")}
+                options={methods}
+              />
             </label>
           )}
         </div>
@@ -2209,16 +2335,17 @@ function SettlementHistory({ shop }: { shop: Shop }) {
       <div className="daily-heading">
         <h2>Online payments</h2>
         <label>
-          <select
+          <SelectControl
             aria-label="Settlement currency"
             value={network}
-            onChange={(e) => setNetwork(e.target.value)}
-          >
-            <option value="All">All payments</option>
-            <option>GHS</option>
-            <option value="USDC-Stellar">USDC on Stellar</option>
-            <option value="USDC-Base">USDC on Base</option>
-          </select>
+            onChange={setNetwork}
+            options={[
+              { value: "All", label: "All payments" },
+              { value: "GHS", label: "GHS" },
+              { value: "USDC-Stellar", label: "USDC on Stellar" },
+              { value: "USDC-Base", label: "USDC on Base" },
+            ]}
+          />
         </label>
       </div>
       {!paid.length && (
@@ -2295,6 +2422,12 @@ function Notifications({
     today,
   );
   const list = notices.filter((n) => filter === "All" || filter === n.kind);
+  const warnings =
+    shop.can("stock.read") && (filter === "All" || filter === "Stock")
+      ? (shop.data?.products ?? []).filter(
+          (p) => Number(p.quantity ?? 0) <= Number(p.minimum ?? 0),
+        )
+      : [];
   const showVerification =
     verification && (filter === "All" || filter === "Verification");
   return (
@@ -2306,6 +2439,7 @@ function Notifications({
             "All",
             "Overdue",
             "Payment received",
+            ...(shop.can("stock.read") ? ["Stock"] : []),
             ...(verification ? ["Verification"] : []),
           ].map((v) => (
             <Button
@@ -2356,7 +2490,20 @@ function Notifications({
             </Button>
           </div>
         ))}
-        {!list.length && !showVerification && (
+        {warnings.map((p) => (
+          <div className="management-row" key={p.id}>
+            <div>
+              <strong>{p.name}</strong>
+              <small className="work-warning">
+                {Number(p.quantity) ? p.quantity + " left" : "Out of stock"}
+              </small>
+            </div>
+            <a href="#stock" className="zy-button" data-kind="secondary">
+              View stock
+            </a>
+          </div>
+        ))}
+        {!list.length && !showVerification && !warnings.length && (
           <p className="daily-empty">No notifications here yet.</p>
         )}
       </section>

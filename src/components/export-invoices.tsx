@@ -22,6 +22,9 @@ interface InvoiceData {
   title: string;
   description: string;
   amount: string;
+  balance: string;
+  tax: string;
+  discount: string;
   currency: string;
   paymentMethod: string;
   status: string;
@@ -55,6 +58,13 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
       title: inv.title,
       description: inv.description || "",
       amount,
+      balance: inv.remainingMinor
+        ? decimal(inv.remainingMinor, crypto ? (token?.decimals ?? 7) : 2)
+        : inv.status === "Paid"
+          ? "0"
+          : amount,
+      tax: decimal(inv.taxMinor || "0", 2),
+      discount: decimal(inv.discountMinor || "0", 2),
       currency:
         inv.currency ||
         inv.metadata?.original_currency ||
@@ -69,7 +79,10 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
             : inv.checkoutPath
               ? "Mobile Money"
               : "Manual MoMo",
-      status: inv.status,
+      status:
+        inv.status === "Unpaid" && inv.receipts?.length
+          ? "Part paid"
+          : inv.status,
       customerName: inv.metadata?.customer_name || inv.customerName || "",
       customerPhone: inv.metadata?.phone_number || inv.customerPhone,
       customerEmail: inv.customerEmail,
@@ -96,6 +109,9 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
         { header: "Title", key: "title" },
         { header: "Description", key: "description" },
         { header: "Amount", key: "amount" },
+        { header: "Balance due", key: "balance" },
+        { header: "Tax", key: "tax" },
+        { header: "Discount", key: "discount" },
         { header: "Currency", key: "currency" },
         { header: "Payment Method", key: "paymentMethod" },
         { header: "Status", key: "status" },
@@ -175,6 +191,9 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
         Title: row.title,
         Description: row.description || "",
         Amount: row.amount ? parseFloat(row.amount) : 0,
+        "Balance due": Number(row.balance),
+        Tax: Number(row.tax),
+        Discount: Number(row.discount),
         Currency: row.currency || "",
         "Payment Method": row.paymentMethod,
         Status: row.status,
@@ -203,6 +222,9 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
         { wch: 25 }, // Title
         { wch: 30 }, // Description
         { wch: 15 }, // Amount
+        { wch: 15 },
+        { wch: 15 },
+        { wch: 15 },
         { wch: 10 }, // Currency
         { wch: 20 }, // Payment Method
         { wch: 10 }, // Status

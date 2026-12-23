@@ -1,4 +1,6 @@
 "use client";
+import { SaleDetails } from "@/components/sale-details";
+import { SelectControl } from "@/design-system/select";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 import { Button as Action } from "@/design-system";
 import { Menu, X, Copy, ArrowUpRight, ChevronRight, RefreshCw } from "@/design-system/icons";
@@ -31,7 +33,7 @@ import { FileText, Plus, Check, Eye } from "@/design-system/icons";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdvancedFilter, FilterState } from "@/components/ui/advanced-filter";
 import { ExportInvoices } from "@/components/export-invoices";
-import { filterInvoices, sortInvoices, Invoice, getInvoiceAmount } from "@/lib/invoice-filtering";
+import { filterInvoices, sortInvoices, Invoice } from "@/lib/invoice-filtering";
 import { TrendingUp } from "@/design-system/icons";
 import { useSearchParams } from "next/navigation";
 import { Landing } from "@/components/landing/landing";
@@ -112,7 +114,7 @@ function Dashboard() {
   const section = useSyncExternalStore(subscribeSection, () => location.hash, () => "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [selectedSale, setSelectedInvoice] = useState<Invoice | null>(null);
   const shop = useLocalShop();
   const management = managementSection(shop, section);
   const ledger = section === "#invoices" && shop.can("sales.read");
@@ -196,31 +198,29 @@ function Dashboard() {
       if (!Number.isFinite(timestamp)) return;
 
       const isCompleted = invoice.status.toLowerCase() === "paid";
-      if (!isCompleted || invoice.currency?.startsWith("USDC")) return;
-
-      const amount = (() => {
-        const metadata = (invoice as { metadata?: { original_amount?: number; original_currency?: string; selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata;
-        const originalAmount = metadata?.original_amount;
-        if (typeof originalAmount === 'number' && Number.isFinite(originalAmount)) {
-          const currency = metadata?.original_currency || 'GHS';
-          return currency === 'USD' ? originalAmount * 15.5 : originalAmount;
+      if (invoice.currency?.startsWith("USDC")) return;
+      if (invoice.receipts?.length) {
+        for (const receipt of invoice.receipts) {
+          const when = Date.parse(receipt.time);
+          const value = Number(receipt.amount) / 100;
+          totals.allTime += value;
+          if (when >= todayStart.getTime() && when <= todayEnd.getTime()) totals.today += value;
+          if (when >= weekStart.getTime() && when <= todayEnd.getTime()) totals.week += value;
         }
-
-        const fallbackAmount = Number(invoice.amount || 0);
-        if (!Number.isFinite(fallbackAmount)) return 0;
-        return fallbackAmount;
-      })();
-
-      totals.allTime += amount;
-      if (timestamp >= todayStart.getTime() && timestamp <= todayEnd.getTime()) {
-        totals.today += amount;
       }
-      if (timestamp >= weekStart.getTime()) {
-        totals.week += amount;
+      if (!isCompleted) return;
+
+      if (!invoice.receipts?.length) {
+        const amount = Number(invoice.metadata?.original_amount ?? invoice.amount);
+        if (!Number.isFinite(amount)) return;
+        totals.allTime += amount;
+        if (timestamp >= todayStart.getTime() && timestamp <= todayEnd.getTime()) totals.today += amount;
+        if (timestamp >= weekStart.getTime() && timestamp <= todayEnd.getTime()) totals.week += amount;
       }
 
       const selectedItems = (invoice as { metadata?: { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata?.selectedItems;
-      if (Array.isArray(selectedItems) && (selectedItems.every(i=>i.costPrice!=null)) && brand?.inventory?.enabled) {
+      if (selectedItems?.length && (selectedItems.every(i=>i.costPrice!=null)) && brand?.inventory?.enabled) {
+        totals.profit -= Number(invoice.discountMinor || 0) / 100;
         selectedItems.forEach((item) => {
           const inventoryItem = brand.inventory?.items?.find((inventoryEntry) => inventoryEntry.id === item.id);
           const costPrice = item.costPrice ?? inventoryItem?.costPrice ?? 0;
@@ -259,7 +259,7 @@ function Dashboard() {
         const cost = costPrice * quantity;
         const profit = revenue - cost;
 
-        if (profit === 0) return itemAcc;
+
 
         itemAcc.push({
           id: `${invoice.id}-${item.id}`,
@@ -274,7 +274,7 @@ function Dashboard() {
 
       if (items.length === 0) return acc;
 
-      const revenue = items.reduce((sum, item) => sum + item.revenue, 0);
+      const revenue = items.reduce((sum, item) => sum + item.revenue, 0) - Number(invoice.discountMinor || 0) / 100;
       const cost = items.reduce((sum, item) => sum + item.cost, 0);
       const profit = revenue - cost;
 
@@ -354,6 +354,7 @@ function Dashboard() {
   };
 
   const openInvoiceDetails = (invoice: Invoice) => {
+    shop.setError("");
     setSelectedInvoice(invoice);
   };
 
@@ -361,6 +362,7 @@ function Dashboard() {
     setSelectedInvoice(null);
   };
 
+  const selectedInvoice = selectedSale && shop.data?.invoices.find(i=>i.id===selectedSale.id);
   if (shop.signedOut) return <SignedOutHome />;
   if (!shop.data && shop.error) return <SignedOutHome error={shop.error} />;
   if (!shop.data) return <div className="work-loading" role="status" aria-label="Loading Zyra" />;
@@ -559,23 +561,21 @@ function Dashboard() {
                 <div className="flex items-center gap-2 w-full md:w-auto">
                   {recent?<a className="zy-button" data-kind="secondary" href="#invoices">View all invoices <ChevronRight size={16}/></a>:<>
                   <ExportInvoices invoices={filteredAndSortedInvoices} />
-                  <select
+                  <SelectControl aria-label="Sort invoices"
                     value={`${sortBy}-${sortOrder}`}
-                    onChange={(e) => {
-                      const [field, order] = e.target.value.split('-');
+                    onChange={(sort) => {
+                      const [field, order] = sort.split('-');
                       setSortBy(field);
                       setSortOrder(order as "asc" | "desc");
                     }}
-                    aria-label="Sort invoices"
-                    className="px-2 md:px-3 py-1 text-xs md:text-sm border border-border rounded-md bg-background"
-                  >
-                    <option value="date-desc">Newest</option>
-                    <option value="date-asc">Oldest</option>
-                    <option value="amount-desc">Amount (High)</option>
-                    <option value="amount-asc">Amount (Low)</option>
-                    <option value="customer-asc">Customer (A-Z)</option>
-                    <option value="customer-desc">Customer (Z-A)</option>
-                  </select></>}
+                    options={[
+                      {value:"date-desc",label:"Newest"},
+                      {value:"date-asc",label:"Oldest"},
+                      {value:"amount-desc",label:"Highest amount"},
+                      {value:"amount-asc",label:"Lowest amount"},
+                      {value:"customer-asc",label:"Customer A to Z"},
+                      {value:"customer-desc",label:"Customer Z to A"},
+                    ]} /></>}
                 </div>
               </div>
             </CardHeader>
@@ -674,7 +674,7 @@ function Dashboard() {
                                   className={`text-xs whitespace-nowrap ${invoice.status === 'Paid' ? 'bg-green-600/20 hover:bg-green-600/20 border border-green-600 text-green-600' : ''}`}
                                 >
                                   {invoice.status === 'Paid' && <Check className="h-2 md:h-3 w-2 md:w-3 mr-1" />}
-                                  {invoice.status}
+                                  {invoice.status==="Unpaid" && invoice.receipts?.length ? "Part paid" : invoice.status}
                                 </Badge>
                               </TableCell>
                               <TableCell className="py-3 md:py-4 text-muted-foreground text-xs md:text-sm hidden sm:table-cell">
@@ -700,7 +700,8 @@ function Dashboard() {
                                     <Button size="sm" disabled={shop.busy}
                                       onClick={e => {
                                         e.stopPropagation();
-                                        void shop.run({ action: "record", invoiceId: invoice.id });
+                                        if (invoice.allowPartial) openInvoiceDetails(invoice);
+                                        else void shop.run({ action: "record", invoiceId: invoice.id });
                                       }}>
                                       {invoice.paymentMethod === "cash" ? "Record cash" : "Record MoMo"}
                                     </Button>
@@ -724,81 +725,13 @@ function Dashboard() {
 
 
       <Panel open={Boolean(selectedInvoice)} onOpenChange={(open) => !open && closeInvoiceDetails()}
-        title="Sale details" hint={selectedInvoice?.title || "Details for the recorded sale"}>
-          {selectedInvoice && (
-            <div className="space-y-4">
-              {selectedInvoice.dueDate && <div className="work-status"><span>Payment due</span><strong>{selectedInvoice.dueDate}</strong></div>}
-              {selectedInvoice.checkoutPath && <InvoiceActions path={selectedInvoice.checkoutPath} />}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-border/50 p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">{selectedInvoice.metadata?.customer_name ? "Customer" : "Invoice"}</p>
-                  <p className="mt-1 font-medium">{selectedInvoice.metadata?.customer_name || selectedInvoice.title}</p>
-                  {selectedInvoice.metadata?.phone_number && (
-                    <p className="text-sm text-muted-foreground">{selectedInvoice.metadata.phone_number}</p>
-                  )}
-                </div>
-                <div className="rounded-lg border border-border/50 p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Amount</p>
-                  <p className="mt-1 font-semibold">{selectedInvoice.paymentMethod === "crypto"
-                    ? getInvoiceAmount(selectedInvoice) + " USDC"
-                    : formatCurrency(getInvoiceAmount(selectedInvoice))}</p>
-                  {selectedInvoice.paymentMethod === "crypto" && (
-                    <p className="text-sm text-muted-foreground">{selectedInvoice.currency}</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-border/50 p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Method</p>
-                  <p className="mt-1 font-medium">
-                    {selectedInvoice.paymentMethod === "cash" ? "Cash" : selectedInvoice.paymentMethod === "card"
-                      ? "Card"
-                      : selectedInvoice.paymentMethod === "mobile_money"
-                        ? "Mobile Money"
-                        : "Crypto"}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-border/50 p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Status</p>
-                  <p className="mt-1 font-medium">{selectedInvoice.status}</p>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-border/50 p-3">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Recorded On</p>
-                <p className="mt-1 font-medium">{formatDate(selectedInvoice.createdAt)}</p>
-                {selectedInvoice.reference && (
-                  <p className="mt-1 text-sm text-muted-foreground">Reference: {selectedInvoice.reference}</p>
-                )}
-              </div>
-
-              {(selectedInvoice.metadata as { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } | undefined)?.selectedItems?.length ? (
-                <div className="rounded-lg border border-border/50 p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Recorded Items</p>
-                  <div className="mt-2 space-y-2">
-                    {(selectedInvoice.metadata as { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } | undefined)?.selectedItems?.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2">
-                        <div>
-                          <p className="font-medium">{item.name}</p>
-                          <p className="text-sm text-muted-foreground">Qty: {item.quantity}</p>
-                        </div>
-                        <p className="font-medium">{formatCurrency(item.price * item.quantity)}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {selectedInvoice.description && (
-                <div className="rounded-lg border border-border/50 p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Description</p>
-                  <p className="mt-1 text-sm">{selectedInvoice.description}</p>
-                </div>
-              )}
-
-            </div>
-          )}
+        title="Sale details">
+        {selectedInvoice && <SaleDetails key={selectedInvoice.id+selectedInvoice.remainingMinor} invoice={selectedInvoice}
+          business={shop.data.name} accent={shop.data.receiptBrand?.accent} note={shop.data.receiptBrand?.note}
+          busy={shop.busy} error={shop.error}
+          record={shop.can("sales.create")?fields=>shop.run({action:"record",invoiceId:selectedInvoice.id,...fields}):undefined}>
+          {selectedInvoice.checkoutPath && <InvoiceActions path={selectedInvoice.checkoutPath}/>}
+        </SaleDetails>}
       </Panel>
     </div>
   );

@@ -37,6 +37,7 @@ interface AdvancedFilterProps {
 
 const STATUS_OPTIONS = [
   { value: "paid", label: "Paid", color: "bg-green-100 text-green-800" },
+  { value: "partial", label: "Part paid", color: "bg-blue-100 text-blue-800" },
   { value: "unpaid", label: "Unpaid", color: "bg-yellow-100 text-yellow-800" },
   { value: "pending", label: "Pending", color: "bg-blue-100 text-blue-800" },
 ];

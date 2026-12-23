@@ -1,3 +1,4 @@
+import { SelectControl } from "@/design-system/select";
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -178,15 +179,9 @@ export function AddressManager({ companySlug }: AddressManagerProps) {
 
               <div>
                 <Label htmlFor="type">Type</Label>
-                <select
-                  id="type"
-                  value={addressType}
-                  onChange={(e) => setAddressType(e.target.value as 'blockchain' | 'physical')}
-                  className="w-full px-3 py-2 border border-input rounded-md bg-background text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                >
-                  <option value="blockchain">Blockchain Address</option>
-                  <option value="physical">Physical Address</option>
-                </select>
+                <SelectControl id="type" value={addressType}
+                  onChange={value => setAddressType(value as 'blockchain' | 'physical')}
+                  options={[{value:"blockchain",label:"Blockchain address"},{value:"physical",label:"Physical address"}]} />
               </div>
 
               <div className="flex items-center space-x-2">

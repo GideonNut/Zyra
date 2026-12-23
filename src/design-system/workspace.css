@@ -437,7 +437,7 @@ body:has(.work) {
 .work-filters .relative:has(input) {
   flex: 1 1 230px;
 }
-.work-ledger select {
+.work-ledger .zy-choice {
   max-width: 200px;
   font-size: 14px;
 }
@@ -676,7 +676,7 @@ body:has(.work) {
   .work-panel:is([data-starting-style], [data-ending-style]) {
     transform: translateY(105%);
   }
-  .work-ledger select {
+  .work-ledger .zy-choice {
     font-size: 16px;
     flex: 1;
     min-width: 0;
@@ -1006,7 +1006,7 @@ body:has(.work) {
   }
 }
 @media (max-width: 355px) {
-  .work .work-ledger select {
+  .work .work-ledger .zy-choice {
     padding-inline: 7px;
   }
 }
@@ -1258,7 +1258,7 @@ body:has(.work) {
 @media(max-width:470px) {
   .insight-cards strong {font-size:20px}
   .insight-filters label {font-size:13px}
-  .work .insight-filters select {font-size:14px;padding-inline:8px}
+  .work .insight-filters .zy-choice {font-size:14px;padding-inline:8px}
 }
 
 .work :is(.journey,.work-filters-row){display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:14px}
@@ -1269,7 +1269,7 @@ body:has(.work) {
 .work .switcher button{flex:1}
 .work .switcher button[aria-pressed=true]{background:var(--paper);box-shadow:var(--shadow)}
 .work .work-inset{border:1px solid var(--stroke);padding:16px;border-radius:18px;background:var(--wash);overflow-wrap:anywhere}
-.work .work-filters-row :is(input,select){flex:1 1 180px;min-width:0}
+.work .work-filters-row :is(input,.zy-choice){flex:1 1 180px;min-width:0}
 .work .work-warning{color:var(--error);font-weight:600}
 .work .management-row>*{min-width:0;overflow-wrap:anywhere}
 .work .management-row .daily-controls{flex-wrap:wrap}
@@ -1375,10 +1375,10 @@ body:has(.work) {
 .setup-actions [data-slot=button] { flex: 0 1 200px; min-height: 46px }
 @media (min-width: 760px) {
   .setup-form { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: end }
-  .setup-form:has(select) { grid-template-columns: minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr) }
+  .setup-form:has(.zy-choice) { grid-template-columns: minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr) }
 }
 .settlements .daily-heading { padding-bottom: 16px; border-bottom: 1px solid var(--stroke) }
-.settlements .daily-heading select { margin: 0 }
+.settlements .daily-heading .zy-choice { margin: 0 }
  .business-settings details summary {
   display: inline-flex;
   align-items: center;
@@ -1459,4 +1459,53 @@ body:has(.work) {
     white-space: normal;
     font-size: 13px;
   }
+}
+
+/* Inventory and invoice drawers */
+.catalog-top,.work .sku-detail,.term-buttons,.term-line,.work .split-check,.sale-head,.sale-info>div,.bill-math>*,.sale-balance {
+  display:flex;align-items:center;gap:10px;justify-content:space-between;
+}
+.catalog-top {flex-wrap:wrap;margin-bottom:16px}
+.catalog-top .zy-choice {width:min(220px,100%);margin:0}
+.work .sku-detail {justify-content:flex-start;flex-wrap:wrap;gap:4px 10px;margin-top:4px}
+.sku-detail span+span {background:var(--wash);padding:2px 8px;border:1px solid var(--stroke);border-radius:8px}
+.stock-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+.term-editor,.sale-sheet,.sale-sheet form,.reminder-compose {display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.term-buttons {flex-wrap:wrap;justify-content:flex-start}
+.term-buttons>button {flex:1 1 125px;min-height:44px}
+.term-line {flex:1 0 100%;align-items:flex-end;gap:8px}
+.term-line label {flex:1;min-width:0}
+.term-line .zy-choice {width:min(37%,132px);min-height:46px}
+.work .term-line button[data-slot=button] {min-height:46px}
+.work .split-check {justify-content:flex-start;min-height:44px;cursor:pointer}
+.work .split-check input {width:20px;height:20px;margin:0;accent-color:#223fef}
+.bill-math,.sale-info {display:grid;gap:8px;color:var(--sub)}
+.bill-math {padding:16px;background:var(--wash);border-radius:16px}
+.bill-math span,.sale-info span {text-align:right;color:var(--text)}
+.bill-math>strong {font-size:18px;letter-spacing:-.03em;color:var(--text)}
+.bill-math div+strong {padding-top:12px;border-top:1px dashed var(--stroke);margin-top:4px}
+.sale-paper {position:relative;isolation:isolate;padding:20px;border:1px solid var(--stroke);background:var(--paper);border-radius:22px;box-shadow:var(--shadow);margin-top:7px}
+.sale-paper:before {content:"";position:absolute;inset:-8px 14px auto;height:8px;border-radius:20px 20px 0 0;background:var(--brand-accent,#2944f6);z-index:-1}
+.sale-head strong {font-size:16px}
+.sale-head span {color:var(--sub);background:var(--wash);border-radius:20px;padding:5px 12px;font-size:13px;flex:none}
+.sale-head span[data-paid=true] {color:var(--positive);background:color-mix(in srgb,var(--positive) 10%,var(--paper))}
+.sale-paper h3 {font-size:21px;font-weight:650;letter-spacing:-.04em;margin:20px 0 12px}
+.sale-info {margin-top:16px;font-size:13px}
+.sale-info small {font-size:12px;overflow-wrap:anywhere}
+.sale-sheet textarea {resize:vertical;line-height:1.5}
+@media(max-width:480px){
+  .sale-paper,.bill-math {padding:14px}
+  .catalog-top .zy-choice {width:100%}
+  .stock-fields label {font-size:13px}
+  .work .term-buttons>button {padding-inline:9px;flex-basis:110px}
+}
+.inventory-dot {margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--error)}
+.daily-transactions:has(.catalog-row) {container-type:inline-size}
+@container (min-width:850px) {
+  .work .catalog-row {display:grid;grid-template-columns:minmax(140px,1fr) 110px 92px 415px;gap:12px}
+  .catalog-row .daily-controls {justify-content:flex-end}
+}
+@container (max-width:849px) {
+  .work .catalog-row .daily-controls {width:100%;justify-content:flex-start}
+  .work .catalog-row .daily-controls button {flex:1 1 auto}
 }

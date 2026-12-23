@@ -10,7 +10,14 @@ export function invoiceNotices(invoices: Invoice[], today: string) {
       const [whole, fraction = ""] = i.amount.split(".");
       const amount = i.currency?.startsWith("USDC-")
         ? money(BigInt(i.amount), i.currency)
-        : money(BigInt(whole + fraction.padEnd(2, "0")), "GHS");
+        : money(
+            BigInt(
+              !paid && i.remainingMinor
+                ? i.remainingMinor
+                : whole + fraction.padEnd(2, "0"),
+            ),
+            "GHS",
+          );
       return [
         {
           id: i.id,

@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectControl } from "@/design-system/select";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
@@ -573,13 +574,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                   <FormItem>
                     <FormLabel>Currency</FormLabel>
                     <FormControl>
-                      <select
-                        {...field}
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      >
-                        <option value="GHS">GHS - Ghana Cedi</option>
-                        <option value="USD">USD - US Dollar</option>
-                      </select>
+                      <SelectControl {...field} options={[{value:"GHS",label:"Ghana cedi (GHS)"},{value:"USD",label:"US dollar (USD)"}]} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -606,12 +601,10 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                 <FormItem>
                   <FormLabel htmlFor="receive-network">Receive on network</FormLabel>
                   <FormControl>
-                    <select
-                      id="receive-network"
+                    <SelectControl id="receive-network"
                       aria-describedby={needsStellarReceiver ? "stellar-receiver-help" : undefined}
-                      value={selectedNetworkId}
-                      onChange={(event) => {
-                        const networkValue = event.target.value;
+                      value={String(selectedNetworkId)}
+                      onChange={(networkValue) => {
                         if (networkValue === "stellar") {
                           setSelectedNetworkId("stellar");
                           if (!getStellarAssets().some(({ code }) => code === selectedReceiveCurrency)) {
@@ -626,35 +619,21 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                           }
                         }
                       }}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    >
-                      <option value="stellar">
-                        {getStellarNetwork() === "testnet" ? "Stellar Testnet" : "Stellar"}
-                      </option>
-                      {THIRDWEB_PAYMENT_NETWORKS.map(({ chain, name }) => (
-                        <option key={chain.id} value={chain.id}>{name}</option>
-                      ))}
-                    </select>
+                      options={[
+                        {value:"stellar",label:getStellarNetwork() === "testnet" ? "Stellar Testnet" : "Stellar"},
+                        ...THIRDWEB_PAYMENT_NETWORKS.map(({chain,name})=>({value:String(chain.id),label:name})),
+                      ]} />
                   </FormControl>
                 </FormItem>
                 <FormItem>
                   <FormLabel>Receive currency</FormLabel>
                   <FormControl>
-                    <select
-                      value={selectedReceiveCurrency}
-                      onChange={(event) => setSelectedReceiveCurrency(event.target.value)}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    >
-                      {selectedNetworkId === "stellar"
-                        ? getStellarAssets().map(({ code, name }) => (
-                            <option key={code} value={code}>{code} — {name}</option>
-                          ))
-                        : THIRDWEB_PAYMENT_NETWORKS
-                            .find(({ chain }) => chain.id === selectedNetworkId)?.currencies
-                            .map(({ symbol, name }) => (
-                              <option key={symbol} value={symbol}>{symbol} — {name}</option>
-                            ))}
-                    </select>
+                    <SelectControl value={selectedReceiveCurrency}
+                      onChange={setSelectedReceiveCurrency}
+                      options={selectedNetworkId === "stellar"
+                        ? getStellarAssets().map(({ code, name }) => ({value:code,label:code+" ("+name+")"}))
+                        : THIRDWEB_PAYMENT_NETWORKS.find(({chain})=>chain.id===selectedNetworkId)?.currencies
+                            .map(({symbol,name})=>({value:symbol,label:symbol+" ("+name+")"})) ?? []} />
                   </FormControl>
                 </FormItem>
               </div>

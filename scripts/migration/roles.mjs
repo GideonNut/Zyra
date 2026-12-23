@@ -14,12 +14,12 @@ async function migrate() {
       (r) => r.hash,
     );
   const hashes = await history();
-  assert([18, 19].includes(hashes.length));
+  assert([18, 19, 20].includes(hashes.length));
   assert.deepEqual(
     hashes,
     files.slice(0, hashes.length).map((f) => f.hash),
   );
-  if (hashes.length === 19) {
+  if (hashes.length >= 19) {
     console.log("Merchant roles migration already applied and verified");
     return;
   }
@@ -46,7 +46,7 @@ async function migrate() {
   const apply = process.argv[2] === "--apply";
   if (!apply) queries.push(sql`rollback`);
   await transact(dst, queries);
-  assert.deepEqual(await history(), apply ? files.map((f) => f.hash) : hashes);
+  assert.deepEqual(await history(), apply ? files.slice(0,19).map((f) => f.hash) : hashes);
   console.log(
     apply
       ? "Merchant roles applied and verified"

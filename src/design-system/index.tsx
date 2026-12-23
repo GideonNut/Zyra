@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode, type ComponentProps } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { Select as Choice } from "@base-ui/react/select";
+import { SelectControl } from "./select";
 import { Switch } from "@base-ui/react/switch";
 import {
   createContext,
@@ -12,8 +12,6 @@ import {
   type RefObject,
 } from "react";
 import {
-  Check,
-  ChevronDown,
   Search,
   SlidersHorizontal,
   Wallet,
@@ -173,51 +171,16 @@ export function Select({
       <label id={control.id + "-label"} htmlFor={control.id}>
         {label}
       </label>
-      <Choice.Root
-        name={name}
-        items={options}
+      <SelectControl
+        {...control}
+        options={options}
         value={value}
-        defaultValue={value === undefined ? options[0]?.value : undefined}
-        onValueChange={(v) => onChange?.(v ?? "")}
-      >
-        <Choice.Trigger
-          {...control}
-          aria-labelledby={control.id + "-label"}
-          className="zy-choice"
-        >
-          {label === "Status" ? (
-            <SlidersHorizontal aria-hidden />
-          ) : (
-            <Wallet aria-hidden />
-          )}
-          <Choice.Value />
-          <ChevronDown aria-hidden />
-        </Choice.Trigger>
-        <Choice.Portal container={container}>
-          <Choice.Positioner
-            className="zy-float"
-            sideOffset={6}
-            alignItemWithTrigger={false}
-          >
-            <Choice.Popup className="zy-options">
-              <Choice.List>
-                {options.map((o) => (
-                  <Choice.Item
-                    key={o.value}
-                    className="zy-option"
-                    value={o.value}
-                  >
-                    <Choice.ItemText>{o.label}</Choice.ItemText>
-                    <Choice.ItemIndicator>
-                      <Check />
-                    </Choice.ItemIndicator>
-                  </Choice.Item>
-                ))}
-              </Choice.List>
-            </Choice.Popup>
-          </Choice.Positioner>
-        </Choice.Portal>
-      </Choice.Root>
+        name={name}
+        onChange={onChange}
+        container={container}
+        aria-labelledby={control.id + "-label"}
+        icon={label === "Status" ? <SlidersHorizontal aria-hidden /> : <Wallet aria-hidden />}
+      />
       {note}
     </div>
   );

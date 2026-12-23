@@ -163,7 +163,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
               <tbody>{report.rows.map(row => {
                 const time = new Date(row.time).toISOString().slice(11,16);
                 return <tr key={row.id}>
-                  <td><strong>{titles.get(row.id) || row.method}</strong>
+                  <td><strong>{titles.get(row.id.split("/")[0]) || row.method}</strong>
                     <small title={row.id}>{row.id.length > 16 ? "Ref " + row.id.slice(-8) : row.id}</small><span className="daily-mobile">{row.method}<time className="ml-2">{time} GMT</time></span></td>
                   <td>{time}</td><td>{row.method}</td>
                   <td><span className="daily-badge" data-status={row.status}>{row.status}</span></td>
@@ -171,7 +171,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
                 </tr>;
               })}</tbody>
             </table>}
-          {!!report.rows.length && <p className="daily-note">Only paid sales count toward totals.</p>}
+          {!!report.rows.length && <p className="daily-note">Totals include partial payments.</p>}
         </div>
       </section>
       {!!result?.history.length && canReadHistory &&

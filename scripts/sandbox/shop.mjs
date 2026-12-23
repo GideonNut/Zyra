@@ -19,6 +19,7 @@ const input = z.union([
       sku: z.string().trim().min(1).max(64),
       name: z.string().trim().min(1).max(160),
       priceMinor: z.string().regex(/^[1-9]\d{0,13}$/),
+      category: z.string().trim().max(60).optional(),
       minimum: z.string().regex(/^\d{1,12}$/),
     }),
   }),
@@ -49,7 +50,11 @@ const input = z.union([
       action: z.literal("startKyc"),
       previous: z.uuid().nullable(),
       profile: z
-        .strictObject({ address: z.string(), tin: z.string(), kind: z.enum(["individual", "registered"]).optional() })
+        .strictObject({
+          address: z.string(),
+          tin: z.string(),
+          kind: z.enum(["individual", "registered"]).optional(),
+        })
         .optional(),
     }),
   }),
@@ -88,8 +93,8 @@ export async function createShop(pool, deliver, provider, createWallet) {
    join zyra.merchants m on m.id::text=a.actor
    where $10 and a.business_id=$3
  ), sales as (
-   select a.actor,count(*) as total from authors a join zyra.payments p on p.invoice_id::text=a.invoice_id
-   where p.book_id=$1 and p.state='confirmed' group by a.actor
+   select a.actor,count(*) as total from authors a join zyra.sales p on p.invoice_id::text=a.invoice_id
+   where p.book_id=$1 group by a.actor
  )
  select array(select jsonb_build_object('name',name,'slug',slug) from zyra.businesses
  where (owner_id=$9 or exists(select from zyra.staff s where s.merchant_id=$9 and s.business_id=businesses.id and s.disabled_at is null)) and not personal and not(settings ? 'ownershipReview') and settings->>'writeSandbox'='true'
@@ -104,6 +109,8 @@ export async function createShop(pool, deliver, provider, createWallet) {
  union all select jsonb_build_object('email',email,'role',role,'pending',true,'expires',expires_at) from zyra.staff_invitations where $10 and business_id=$3 and accepted_at is null and revoked_at is null and expires_at>clock_timestamp()) team,
  (select jsonb_build_object('category',category,'accent',branding->>'checkoutAccent','note',branding->>'receiptNote')
     from zyra.businesses where id=$3 and $10) profile,
+ (select branding->>'checkoutAccent' from zyra.businesses where id=$3) receipt_accent,
+ (select branding->>'receiptNote' from zyra.businesses where id=$3) receipt_note,
  (select settings->>'invoiceMethod' from zyra.businesses where id=$3) preferred_method,
  array(select jsonb_build_object('chain',chain,'address',address) from zyra.staging_wallets where business_id=$3 and $8 order by chain) wallets,
  (select settings->>'businessKind' from zyra.businesses where id=$3 and $10) kind,
@@ -112,12 +119,22 @@ export async function createShop(pool, deliver, provider, createWallet) {
  (select jsonb_build_object('state',decision,'id',didit_session) from zyra.kyc_events where merchant_id=$2
  and environment='test' and workflow=(select settings->>'kycWorkflow' from zyra.businesses where id=$3)
  order by observed_at desc,(decision='approved') asc limit 1) kyc,
- array(select jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,'minimum',p.minimum_stock,'priceMinor',p.price::text,'price',p.price/100.0,'costPrice',case when $7 then p.cost/100.0 end,'quantity',coalesce(sum(b.on_hand),0))
+ array(select jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,
+ 'category',(select name from zyra.product_categories where id=p.category_id),
+ 'parentSku',(select root.sku from zyra.product_variants v join zyra.products root on root.id=v.parent_id where v.product_id=p.id),
+ 'variant',(select attributes->>'label' from zyra.product_variants where product_id=p.id),'minimum',p.minimum_stock,'priceMinor',p.price::text,'price',p.price/100.0,'costPrice',case when $7 then p.cost/100.0 end,'quantity',coalesce(sum(b.on_hand),0))
  from zyra.products p left join zyra.inventory_balances b on b.product_id=p.id
  where $4 and p.book_id=$1 group by p.id order by p.name) products,
- array(select jsonb_build_object('id',i.id,'createdBy',authors.contact_email,'title',i.title,'dueDate',i.due_date,'reference',i.reference,'createdAt',i.created_at,'paidAt',p.confirmed_at,'transactionId',case when $8 and i.method='crypto' then p.provider_tx end,'asset',i.asset,'fee',coalesce(p.fee,0)::text,'decimals',a.decimals,'units',i.amount::text,'method',i.method,
+ array(select jsonb_build_object('id',i.id,'createdBy',authors.contact_email,'title',i.title,'dueDate',i.due_date,'reference',i.reference,'createdAt',i.created_at,'allowPartial',i.allow_partial,'taxMinor',i.tax::text,'discountMinor',i.discount::text,
+ 'receipts',p.receipts,'remainingMinor',(i.amount-coalesce(p.paid,0))::text,
+ 'paidAt',case when p.paid=i.amount then p.confirmed_at end,'transactionId',case when $8 and i.method='crypto' then p.provider_tx end,'asset',i.asset,'fee',coalesce(p.fee,0)::text,'decimals',a.decimals,'units',i.amount::text,'method',i.method,
  'items',array(select jsonb_build_object('id',l.product_id,'name',l.name,'price',l.unit_price/100.0,'quantity',l.quantity,'costPrice',case when $7 then l.unit_cost/100.0 end) from zyra.invoice_items l where l.invoice_id=i.id order by l.position))
- from zyra.invoices i join zyra.assets a on a.book_id=i.book_id and a.code=i.asset left join zyra.payments p on p.invoice_id=i.id and p.state='confirmed'
+ from zyra.invoices i join zyra.assets a on a.book_id=i.book_id and a.code=i.asset cross join lateral (
+   select max(confirmed_at) confirmed_at,max(provider_tx) provider_tx,sum(amount) paid,sum(fee) fee,
+     jsonb_agg(jsonb_build_object('reference',case when i.allow_partial then provider_reference else i.reference end,
+       'time',confirmed_at,'amount',amount::text,'fee',coalesce(fee,0)::text) order by confirmed_at,id) receipts
+   from zyra.payments where invoice_id=i.id and state='confirmed'
+ ) p
  left join authors on authors.invoice_id=i.id::text
  where $5 and i.book_id=$1 and ($11 or i.id::text in
    (select invoice_id from zyra.invoice_authors where business_id=$3 and actor=$9::uuid::text)) order by i.created_at desc) invoices,
@@ -137,22 +154,33 @@ export async function createShop(pool, deliver, provider, createWallet) {
       ],
     );
     if (day) {
-      const entries = data.invoices.map((i) => ({
-        id: i.reference,
-        time: i.paidAt || i.createdAt,
-        amount: i.units,
-        fee: i.fee,
-        decimals: i.decimals,
-        currency: i.asset,
-        status: i.paidAt ? "paid" : "unpaid",
-        method: {
-          cash: "Cash",
-          manual_mobile_money: "Manual MoMo",
-          card: "Card",
-          mobile_money: "Mobile money",
-          crypto: "USDC",
-        }[i.method],
-      }));
+      const entries = data.invoices.flatMap((i) => {
+        const rows = [...(i.receipts || [])];
+        if (!i.paidAt)
+          rows.push({
+            reference: i.reference,
+            time: i.createdAt,
+            amount: i.remainingMinor,
+            fee: "0",
+            unpaid: true,
+          });
+        return rows.map((row) => ({
+          id: row.reference,
+          time: row.time,
+          amount: row.amount,
+          fee: row.fee,
+          decimals: i.decimals,
+          currency: i.asset,
+          status: row.unpaid ? "unpaid" : "paid",
+          method: {
+            cash: "Cash",
+            manual_mobile_money: "Manual MoMo",
+            card: "Card",
+            mobile_money: "Mobile money",
+            crypto: "USDC",
+          }[i.method],
+        }));
+      });
       const byId = new Map(entries.map((row) => [row.id, row]));
       const closed = data.closures.map(({ closedAt, snapshot: s }) => {
         const rows = s.references.map((id) => byId.get(id));
@@ -172,6 +200,7 @@ export async function createShop(pool, deliver, provider, createWallet) {
     }
     return {
       session,
+      receiptBrand: { accent: data.receipt_accent, note: data.receipt_note },
       preferences: data.profile ?? undefined,
       preferredMethod: data.preferred_method ?? "cash",
       wallets: role === "owner" ? data.wallets : undefined,
@@ -272,15 +301,31 @@ export async function createShop(pool, deliver, provider, createWallet) {
       )
         throw new AccessError(403);
       if (command.action === "editProduct") {
-        if (!ctx.permissions.includes("stock.manage")) throw new AccessError(403);
+        if (!ctx.permissions.includes("stock.manage"))
+          throw new AccessError(403);
         const logged = await db.query(
           "insert into zyra.audit_events(id,business_id,actor,action,subject) values($1,$2,$3,'stock.edit',$4) on conflict(id) do nothing returning id",
           [key, ctx.business, ctx.actor, command.sku],
         );
         if (logged.rowCount) {
+          if (command.category)
+            await db.query(
+              "insert into zyra.product_categories(book_id,name) values($1,$2) on conflict(book_id,name) do nothing",
+              [ctx.book, command.category],
+            );
           const updated = await db.query(
-            "update zyra.products set name=$1,price=$2,minimum_stock=$3 where book_id=$4 and sku=$5 and asset='GHS' and archived_at is null returning id",
-            [command.name,command.priceMinor,command.minimum,ctx.book,command.sku],
+            `update zyra.products set name=$1,price=$2,minimum_stock=$3,
+             category_id=case when $6::text is null then category_id else
+               (select id from zyra.product_categories where book_id=$4 and name=$6 and archived_at is null) end
+             where book_id=$4 and sku=$5 and asset='GHS' and archived_at is null returning id`,
+            [
+              command.name,
+              command.priceMinor,
+              command.minimum,
+              ctx.book,
+              command.sku,
+              command.category,
+            ],
           );
           if (updated.rowCount !== 1) throw new AccessError(409);
         }
@@ -288,7 +333,10 @@ export async function createShop(pool, deliver, provider, createWallet) {
         command.action === "preferences" ||
         command.action === "endSessions"
       ) {
-        if (!ctx.permissions.includes("staff.manage") || (command.action === "endSessions" && ctx.actor !== ctx.owner))
+        if (
+          !ctx.permissions.includes("staff.manage") ||
+          (command.action === "endSessions" && ctx.actor !== ctx.owner)
+        )
           throw new AccessError(403);
         const event = await db.query(
           "insert into zyra.audit_events(id,business_id,actor,action,subject) values($1,$2,$3,$4,$2::uuid::text) on conflict(id) do nothing returning id",
@@ -328,17 +376,35 @@ export async function createShop(pool, deliver, provider, createWallet) {
             "select id from zyra.merchants where id=$1 for share",
             [ctx.owner],
           );
-        const written = await db.query("select zyra.staff_write($1,$2,$3,$4) as result", [
-          ctx.actor,
-          ctx.slug,
-          key,
-          command,
-        ]);
+        const written = await db.query(
+          "select zyra.staff_write($1,$2,$3,$4) as result",
+          [ctx.actor, ctx.slug, key, command],
+        );
+        // An older database function silently ignores unknown JSON fields.
+        // Roll back these writes if migration 0019 has not been applied yet.
+        if (
+          ((command.action === "invoice" &&
+            (command.allowPartial ||
+              command.discountMinor ||
+              command.discountBps ||
+              command.taxBps)) ||
+            (command.action === "record" && command.amountMinor) ||
+            (command.action === "product" &&
+              (command.category ||
+                command.opening ||
+                command.minimum ||
+                command.parentSku))) &&
+          written.rows[0].result.termsVersion !== 1
+        )
+          throw new AccessError(403);
         if (command.action === "invoice") {
           const { invoiceId } = written.rows[0].result;
           if (command.dueDate)
-            await db.query("update zyra.invoices set due_date=$1 where id=$2 and book_id=$3 and due_date is null",[command.dueDate,invoiceId,ctx.book]);
-          return { ...await view(db, ctx), createdInvoiceId: invoiceId };
+            await db.query(
+              "update zyra.invoices set due_date=$1 where id=$2 and book_id=$3 and due_date is null",
+              [command.dueDate, invoiceId, ctx.book],
+            );
+          return { ...(await view(db, ctx)), createdInvoiceId: invoiceId };
         }
       }
       return view(db, ctx, command.day);

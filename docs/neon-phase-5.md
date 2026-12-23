@@ -42,3 +42,11 @@ Run `node --env-file=.env.local --import tsx scripts/migration/roles.mjs --check
 - Suspension and removal end business sessions immediately. Reactivation requires a new session. Sales and audit events survive removal. Reinstating a removed member requires another invitation.
 
 Run `node --import tsx --test tests/merchant-roles.test.mjs` with local PostgreSQL binaries available through PG_BIN to rehearse the upgrade and exercise team permissions.
+
+## Stock and invoice terms (migration 0019)
+
+Apply 0019 after 0018 and before releasing the dashboard. It replaces the merchant write function and uses the existing product, invoice and receipt tables. New commands check the function result and roll back if the database still uses the old function.
+
+Run `node --env-file=.env.local --import tsx scripts/migration/shop-terms.mjs --check` to verify the branch and migration hashes. Omit the flag for a transactional rehearsal with rollback. Use `--apply` for an authorized release and repeat `--check`. Once partial payments exist, keep the new reporting and close logic in place. Older readers assume a payment completes the invoice.
+
+Cedi invoices support a fixed or percentage discount. The merchant enters a tax rate which applies to the discounted amount. Discounts and tax round independently to the nearest pesewa. The rate is a merchant choice and the calculation does not determine tax obligations. Only cash and manual MoMo invoices with partial payments enabled accept instalments. Each receipt belongs to one daily close. Stock moves and gross profit appears when the full balance clears. Stock is not reserved during partial payment. Reminders open a draft for the merchant to review and send.

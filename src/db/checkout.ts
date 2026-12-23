@@ -9,6 +9,8 @@ import { getUsdcIssuer } from "../lib/stellar";
 export const onlineId = /^(?:zyra|tw|stl)_[a-f0-9]{32}$/;
 export type Provider = "paystack:test" | "base:84532" | "cctp:test";
 type Order = {
+  discountMinor?: string;
+  taxMinor?: string;
   title: string;
   dueDate?: string;
   accent?: string;
@@ -55,7 +57,7 @@ export async function checkout(
   if (!onlineId.test(id)) return null;
   return transaction(pool, async (db) => {
     const { rows: orders } = await db.query(
-      `select i.id,i.title,i.due_date::text,i.method,i.asset,i.amount::text,i.book_id,b.name,b.branding->>'checkoutAccent' accent,b.branding->>'receiptNote' note,b.id business,a.decimals,a.token,
+      `select i.id,i.title,i.discount::text,i.tax::text,i.due_date::text,i.method,i.asset,i.amount::text,i.book_id,b.name,b.branding->>'checkoutAccent' accent,b.branding->>'receiptNote' note,b.id business,a.decimals,a.token,
  (b.owner_verified_at<=now() and not b.settings ? 'ownershipReview' and b.settings->>'writeSandbox'='true'
  and zyra.unrestricted(b.id,'payments') and exists(select from zyra.business_profiles where business_id=b.id)
  and (select decision='approved' from zyra.kyc_events where merchant_id=b.owner_id
@@ -137,6 +139,8 @@ export async function checkout(
       await enqueue(db, id, provider, recipient, i.asset, i.amount);
     }
     return {
+      ...(i.discount!=="0"?{discountMinor:i.discount}:{}),
+      ...(i.tax!=="0"?{taxMinor:i.tax}:{}),
       title: i.title,
       dueDate: i.due_date ?? undefined,
       accent: i.accent ?? undefined,

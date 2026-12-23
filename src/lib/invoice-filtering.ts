@@ -1,6 +1,11 @@
 import { FilterState } from "@/components/ui/advanced-filter";
 
 export interface Invoice {
+  allowPartial?: boolean;
+  remainingMinor?: string;
+  discountMinor?: string;
+  taxMinor?: string;
+  receipts?: {reference:string;time:string;amount:string;fee:string}[] | null;
   createdBy?: string | null;
   dueDate?: string;
   checkoutPath?: string;
@@ -126,6 +131,7 @@ export function filterInvoices(invoices: Invoice[], filters: FilterState): Invoi
 }
 
 export function getInvoiceStatus(invoice: Invoice): string {
+  if (invoice.status === "Unpaid" && invoice.receipts?.length) return "partial";
   return invoice.status.toLowerCase();
 }
 

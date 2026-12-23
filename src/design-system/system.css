@@ -588,13 +588,13 @@
   color: var(--muted);
 }
 .zy-float {
-  z-index: 70;
+  z-index: 110;
 }
 .zy-options {
-  min-width: var(--anchor-width);
+  width: min(max(var(--anchor-width), 200px), var(--available-width));
   background: var(--surface);
-  max-height: var(--available-height);
-  overflow: auto;
+  overflow: hidden;
+  transform-origin: var(--transform-origin);
   padding: 5px;
   box-shadow: 0 9px 32px #12153c20;
 }
@@ -699,7 +699,7 @@
     gap: 5px;
     padding-inline: 10px;
   }
-  .zy-choice svg:first-child {
+  .zy-choice > svg:first-child {
     display: none;
   }
   .zy-table .zy-orb {
@@ -725,4 +725,67 @@
   .zy-table :is(td, th) {
     font-size: 12px;
   }
+}
+
+/* Portaled menus also need the workspace palette outside the dashboard shell. */
+:is(.zy-choice,.zy-float):not(.zy *) {
+  --surface: #fff;
+  --ink: #11131b;
+  --rim: #cbd0dc;
+  --soft: #eef2ff;
+  --accent: #223fef;
+  --muted: #585f70;
+  color-scheme: light;
+}
+.dark :is(.zy-choice,.zy-float):not(.zy *) {
+  --surface: #171a23;
+  --ink: #f6f7fc;
+  --rim: #494f60;
+  --soft: #222e53;
+  --accent: #aab8ff;
+  --muted: #b4bbce;
+  color-scheme: dark;
+}
+.zy-choice:not(.zy *) {
+  min-width: 0;
+  min-height: 46px;
+  background: var(--surface);
+  border-radius: 13px;
+  font: 500 16px/1.35 Geist, Arial, sans-serif;
+  padding-block: 9px;
+  touch-action: manipulation;
+}
+.work label > .zy-choice { margin-top: 6px }
+.zy-choice-value {
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.zy-choice-arrow { margin-inline-start: auto; flex: none }
+.zy-choice[data-popup-open] .zy-choice-arrow { transform: rotate(180deg) }
+.zy-choice:disabled { opacity: .6; cursor: default }
+.zy-choice[data-placeholder] .zy-choice-value { color: var(--muted) }
+.zy-choice[aria-invalid=true] { border-color: var(--error, #b42337) }
+.zy-option-list {
+  max-height: min(320px, calc(var(--available-height) - 12px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: 4px;
+}
+.zy-options {
+  font: 500 14px/1.4 Geist, Arial, sans-serif;
+  box-shadow: 0 12px 36px #0814331c, 0 2px 6px #0814330d;
+}
+.zy-option { overflow-wrap: anywhere; user-select: none; touch-action: manipulation }
+.zy-choice-check { flex: none; visibility: hidden }
+.zy-option[data-selected] .zy-choice-check { visibility: visible }
+.zy-option[data-highlighted] { outline: none }
+@media (hover:hover) {
+  .zy-choice:not(:disabled):hover { border-color: var(--accent) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zy-choice-arrow { transition: transform 150ms ease-out }
+  .zy-options { transition: opacity 120ms ease-out, transform 150ms ease-out }
+  .zy-options:is([data-starting-style],[data-ending-style]) { opacity: 0; transform: scale(.98) }
 }

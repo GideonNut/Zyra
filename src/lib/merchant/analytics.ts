@@ -40,28 +40,10 @@ export function summarize(
     if ((invoice.currency || "GHS") !== asset) continue;
     const paid = invoice.status.toLowerCase() === "paid";
     const stamp = Date.parse((paid && invoice.paidAt) || invoice.createdAt);
-    if (
-      !Number.isFinite(stamp) ||
-      stamp >= until ||
-      stamp < start - days * dayMs
-    )
-      continue;
     const amount =
       asset === "GHS"
         ? BigInt(Math.round(Number(invoice.amount) * 100))
         : BigInt(invoice.amount);
-    if (stamp < start) {
-      if (paid) previous += amount;
-      continue;
-    }
-    if (!paid) {
-      if (invoice.status.toLowerCase() === "unpaid") outstanding += amount;
-      continue;
-    }
-    const bucket = buckets[Math.floor((stamp - start) / dayMs)];
-    count++;
-    sales += amount;
-    bucket.sales += amount;
     const method =
       invoice.paymentMethod === "mobile_money"
         ? invoice.checkoutPath
@@ -72,7 +54,43 @@ export function summarize(
           : invoice.paymentMethod === "card"
             ? "Card"
             : "Cash";
-    methods.set(method, (methods.get(method) ?? BigInt(0)) + amount);
+    // Attribute each payment to its receipt date. Cost and inventory belong
+    // to the sale only once, when the final payment clears.
+    const payments = invoice.receipts?.length
+      ? invoice.receipts
+      : paid
+        ? [
+            {
+              time: invoice.paidAt || invoice.createdAt,
+              amount: String(amount),
+            },
+          ]
+        : [];
+    for (const row of payments) {
+      const time = Date.parse(row.time);
+      if (
+        !Number.isFinite(time) ||
+        time >= until ||
+        time < start - days * dayMs
+      )
+        continue;
+      const units = BigInt(row.amount);
+      if (time < start) {
+        previous += units;
+        continue;
+      }
+      sales += units;
+      count++;
+      buckets[Math.floor((time - start) / dayMs)].sales += units;
+      methods.set(method, (methods.get(method) ?? BigInt(0)) + units);
+    }
+    if (!Number.isFinite(stamp) || stamp < start || stamp >= until) continue;
+    if (!paid) {
+      if (invoice.status.toLowerCase() === "unpaid")
+        outstanding += BigInt(invoice.remainingMinor ?? amount);
+      continue;
+    }
+    const bucket = buckets[Math.floor((stamp - start) / dayMs)];
     const items = invoice.metadata?.selectedItems ?? [];
     for (const item of items) {
       const row = products.get(item.id) ?? { name: item.name, qty: 0 };
@@ -86,6 +104,7 @@ export function summarize(
     ) {
       const margin =
         amount -
+        BigInt(invoice.taxMinor || 0) -
         BigInt(
           Math.round(
             items.reduce(

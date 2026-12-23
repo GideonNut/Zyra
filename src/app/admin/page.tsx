@@ -1,4 +1,5 @@
 "use client";
+import { SelectControl } from "@/design-system/select";
 import { LayoutDashboard, Shield, Search, ChevronRight, Menu, X, LogOut, RefreshCw } from "@/design-system/icons";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {money} from "@/lib/merchant/analytics";
@@ -942,7 +943,7 @@ function Directory({companies,reload}:{companies:Company[];reload:()=>void}){
  </div>}
  <section>
  <div className="daily-strip"><label className="stock-search"><Search size={17}/><Input type="search" aria-label="Find a business" placeholder="Search name or handle" value={query} onChange={e=>setQuery(e.target.value)}/></label>
- <label><select aria-label="Sort businesses" value={sort} onChange={e=>setSort(e.target.value)}><option value="name">Business name</option><option value="paid">Most paid invoices</option><option value="date">Recently registered</option></select></label></div>
+ <label><SelectControl aria-label="Sort businesses" value={sort} onChange={setSort} options={[{value:"name",label:"Business name"},{value:"paid",label:"Most paid invoices"},{value:"date",label:"Recently registered"}]} /></label></div>
  <div className="work-card"><h2>{tab==="Ownership review"?"Needs review":"Business directory"} · {rows.length}</h2>
  {!rows.length&&<p className="daily-empty">{query?"No matching businesses.":tab==="Ownership review"?"No outstanding ownership checks.":"No registered businesses yet."}</p>}
  {rows.map(c=><div key={c.id} className="management-row">
@@ -976,11 +977,7 @@ function BusinessAdmin({company,saved}:{company:Company;saved:()=>void}){
    }catch{setError("Connection lost. Refresh before retrying.")}
    finally{setBusy(false)}
  }}>
- <label>Manage business<select className="w-full rounded-md border p-2 bg-background" value={action} disabled={busy} onChange={e=>{setError("");setAction(e.target.value)}}>
- <option value="profile">Edit business profile</option>
- <option value="revokeSessions">Sign out all members</option>
- <option value="cancelInvites">Cancel pending invitations</option>
- </select></label>
+ <label>Manage business<SelectControl value={action} disabled={busy} onChange={value=>{setError("");setAction(value)}} options={[{value:"profile",label:"Edit business profile"},{value:"revokeSessions",label:"Sign out all members"},{value:"cancelInvites",label:"Cancel pending invitations"}]} /></label>
  {action==="profile"?<>
  <label>Business name<Input name="name" defaultValue={company.name} required minLength={2} maxLength={80}/></label>
  <label>Category<Input name="category" defaultValue={company.category??""} required maxLength={60}/></label>

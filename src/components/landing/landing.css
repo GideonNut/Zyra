@@ -720,9 +720,6 @@
       font-size: 12px;
       padding: 5px 10px;
     }
-    .sample > .line {
-      flex-wrap: wrap;
-    }
     .sample .row {
       gap: 5px;
     }
@@ -1019,11 +1016,49 @@
     .center .actions {
       flex-wrap: nowrap;
     }
+    .sample {
+      --corner: 20px;
+      border-radius: var(--corner) var(--corner) 0 0;
+      padding: 16px clamp(16px, 5vw, 24px) 10px;
+    }
+    /* Keep the back layer inside the flat edge of the front card. */
+    .sample:before {
+      inset: -15px var(--corner) auto;
+      height: 15px;
+      border-radius: 15px 15px 0 0;
+      border-bottom: 0;
+    }
     .sample .sample-top {
-      padding: 0;
+      margin-bottom: 12px;
+    }
+    .sample small {
+      font-size: 13px;
+    }
+    .sample .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-radius: 28px;
+    }
+    .sample .tabs button {
+      padding-inline: 8px;
+      font-size: 13px;
+    }
+    .sample .display {
+      margin: 5px 0 14px;
+      font-size: 32px;
+    }
+    .sample .orb {
+      width: 32px;
+      height: 32px;
+    }
+    .sample .records .row {
+      padding-block: 10px;
     }
     .records {
-      min-height: 278px;
+      min-height: 0;
+      display: grid;
+      /* Reserve the third sale when the shorter Pending list is active. */
+      grid-template-rows: auto auto repeat(3, minmax(53px, auto));
     }
   }
 }
