@@ -7,12 +7,16 @@ export async function serveShop(
   res,
   auth,
   origin = "http://" + host,
+  base = "/api/sandbox",
 ) {
   const secure = origin.startsWith("https://");
   if (secure && !auth) return res.writeHead(503).end();
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Cache-Control", "no-store");
-  const path = req.url.split("?")[0];
+  const pathname = req.url.split("?")[0];
+  if (pathname !== base && !pathname.startsWith(base + "/"))
+    return res.writeHead(404).end();
+  const path = pathname.slice(base.length);
   const token =
     /(?:^|; *)zyra-shop=([a-f0-9]{64})(?:;|$)/.exec(
       req.headers.cookie || "",
@@ -23,7 +27,9 @@ export async function serveShop(
       "zyra-shop=" +
         value +
         (secure ? "; Secure" : "") +
-        "; HttpOnly; SameSite=Strict; Path=/api/sandbox; Max-Age=" +
+        "; HttpOnly; SameSite=Strict; Path=" +
+        base +
+        "; Max-Age=" +
         (value ? 3600 : 0),
     );
   if (
@@ -34,10 +40,8 @@ export async function serveShop(
     return res.writeHead(403).end();
   try {
     const user =
-      auth && path === "/api/sandbox"
-        ? await auth.authorize(req, token)
-        : undefined;
-    if (req.method === "GET" && path === "/api/sandbox")
+      auth && path === "" ? await auth.authorize(req, token) : undefined;
+    if (req.method === "GET" && path === "")
       return res.end(JSON.stringify(await shop.snapshot(token)));
     if (
       req.method !== "POST" ||
@@ -52,16 +56,15 @@ export async function serveShop(
       if (body.length > 32768) return res.writeHead(413).end();
     }
     if (auth) {
-      if (path === "/api/sandbox/send" || path === "/api/sandbox/verify")
+      if (path === "/send" || path === "/verify")
         return await auth.route(
           path.split("/").pop(),
           JSON.parse(body),
           req,
           res,
         );
-      if (path === "/api/sandbox/review" || path === "/api/sandbox/login")
-        throw new AccessError(403);
-      if (path === "/api/sandbox/link" && auth.link) {
+      if (path === "/review" || path === "/login") throw new AccessError(403);
+      if (path === "/link" && auth.link) {
         const result = await auth.link(
           await auth.user(req),
           JSON.parse(body),
@@ -71,7 +74,7 @@ export async function serveShop(
         cookie(result.token);
         return res.end("{}");
       }
-      if (path === "/api/sandbox/resume") {
+      if (path === "/resume") {
         const user = await auth.user(req);
         const session = await auth.resume(user, token, JSON.parse(body).slug);
         if (session) cookie(session.token);
@@ -82,7 +85,7 @@ export async function serveShop(
         );
       }
     }
-    if (path === "/api/sandbox/signup") {
+    if (path === "/signup") {
       const session = await shop.signup(
         JSON.parse(body),
         token,
@@ -91,22 +94,22 @@ export async function serveShop(
       cookie(session.token);
       return res.end("{}");
     }
-    if (path === "/api/sandbox/review") {
+    if (path === "/review") {
       await shop.review(JSON.parse(body));
       return res.end("{}");
     }
-    if (path === "/api/sandbox/login") {
+    if (path === "/login") {
       const session = await shop.login(JSON.parse(body), token);
       cookie(session.token);
       return res.end("{}");
     }
-    if (path === "/api/sandbox/logout") {
+    if (path === "/logout") {
       await auth?.logout(req, res);
       await shop.logout(token);
       cookie("");
       return res.end("{}");
     }
-    if (path !== "/api/sandbox") return res.writeHead(404).end();
+    if (path !== "") return res.writeHead(404).end();
     return res.end(
       JSON.stringify(
         await shop.run(

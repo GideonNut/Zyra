@@ -32,13 +32,8 @@ import {
   LogOut,
 } from "@/design-system/icons";
 
-const hosted = !(
-  process.env.NODE_ENV === "development" &&
-  process.env.NEXT_PUBLIC_ZYRA_LOCAL_SHOP === "1"
-);
-export const localShop = true;
-const connected =
-  hosted || (localShop && process.env.NEXT_PUBLIC_LOCAL_PROVIDERS === "1");
+import { hosted, shopApi } from "@/lib/merchant/shop-api";
+const connected = hosted || process.env.NEXT_PUBLIC_LOCAL_PROVIDERS === "1";
 type Product = InventoryItem & {
   sku: string;
   priceMinor: string;
@@ -79,7 +74,6 @@ function sessionChanged() {
 
 export function useLocalSessionRefresh() {
   useEffect(() => {
-    if (!localShop) return;
     const channel = new BroadcastChannel("zyra-local-session");
     channel.onmessage = () => location.replace("/");
     const restore = (event: PageTransitionEvent) => {
@@ -101,9 +95,8 @@ export function useLocalShop() {
   const [busy, setBusy] = useState(false);
   const pending = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!localShop) return;
     const controller = new AbortController();
-    fetch("/api/sandbox", { signal: controller.signal })
+    fetch(shopApi, { signal: controller.signal })
       .then((r) => {
         if (controller.signal.aborted) return;
         if (r.status === 401 || r.status === 403) {
@@ -139,7 +132,7 @@ export function useLocalShop() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ refs: batch, watch: batch }),
           });
-          const res = await fetch("/api/sandbox", { cache: "no-store" });
+          const res = await fetch(shopApi, { cache: "no-store" });
           if (stopped) return;
           if (res.status === 401 || res.status === 403) {
             location.reload();
@@ -172,7 +165,7 @@ export function useLocalShop() {
     command: { action: string; [field: string]: unknown },
     saved?: (data: Snapshot) => void,
   ) {
-    if (!localShop || busy || !data) return false;
+    if (busy || !data) return false;
     setBusy(true);
     setError("");
     const signature =
@@ -180,7 +173,7 @@ export function useLocalShop() {
     const key = pending.current.get(signature) ?? crypto.randomUUID();
     pending.current.set(signature, key);
     try {
-      const response = await fetch("/api/sandbox", {
+      const response = await fetch(shopApi, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -226,7 +219,7 @@ export function useLocalShop() {
         return;
       loading = true;
       try {
-        const response = await fetch("/api/sandbox", {
+        const response = await fetch(shopApi, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -383,7 +376,7 @@ function LocalRegistration({
         <ImportBusiness email={email} kind={kind} expanded={linkWallet} />
       )}
       <p className="text-sm text-muted-foreground">
-        Test shop · Use fictional details. You can create invoices and record
+        Test payments only · Use fictional business details. You can create invoices and record
         cash or MoMo sales immediately.
       </p>
       <form
@@ -399,7 +392,7 @@ function LocalRegistration({
                 crypto.getRandomValues(new Uint8Array(32)),
                 (n) => n.toString(16).padStart(2, "0"),
               ).join("");
-            const result = await fetch("/api/sandbox/signup", {
+            const result = await fetch(shopApi + "/signup", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(
@@ -703,7 +696,7 @@ function LocalVerification({ shop }: { shop: Shop }) {
                     );
                     setBusy(true);
                     try {
-                      const result = await fetch("/api/sandbox/review", {
+                      const result = await fetch(shopApi + "/review", {
                         method: "POST",
                         credentials: "omit",
                         headers: { "Content-Type": "application/json" },
@@ -776,7 +769,7 @@ function LocalVerification({ shop }: { shop: Shop }) {
 }
 
 async function authPost(action: string, body: object = {}) {
-  const response = await fetch("/api/sandbox/" + action, {
+  const response = await fetch(shopApi + "/" + action, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1004,7 +997,7 @@ function CodeLogin() {
           const fields = new FormData(e.currentTarget);
           setBusy(true);
           try {
-            const response = await fetch("/api/sandbox/login", {
+            const response = await fetch(shopApi + "/login", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(Object.fromEntries(fields)),
@@ -1070,7 +1063,7 @@ export function ShopSignOut({ shop }: { shop: Shop }) {
     <Button
       variant="outline"
       onClick={async () => {
-        const res = await fetch("/api/sandbox/logout", {
+        const res = await fetch(shopApi + "/logout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: "{}",

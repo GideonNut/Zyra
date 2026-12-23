@@ -18,7 +18,7 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
   t.after(close);
   let shop, auth, host, otp;
   const server = createServer((req, res) =>
-    serveShop(shop, host, req, res, auth),
+    serveShop(shop, host, req, res, auth, "http://" + host, "/api/shop"),
   );
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -109,7 +109,7 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
   );
   const jar = new Map();
   async function call(path, body, status = 200, context = "") {
-    const response = await fetch(origin + "/api/sandbox" + path, {
+    const response = await fetch(origin + "/api/shop" + path, {
       method: body ? "POST" : "GET",
       headers: {
         origin,
@@ -120,8 +120,10 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
       body: JSON.stringify(body),
     });
     assert.equal(response.status, status, path + " HTTP " + response.status);
-    for (const line of response.headers.getSetCookie())
+    for (const line of response.headers.getSetCookie()) {
+      if (line.startsWith("zyra-shop=")) assert.ok(line.includes("Path=/api/shop;"));
       jar.set(line.split("=")[0], line.split(";")[0]);
+    }
     return response.json();
   }
   const fields = {

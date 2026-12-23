@@ -37,9 +37,7 @@ async function initialize() {
 let pending: ReturnType<typeof initialize> | undefined;
 async function handler(request: Request) {
   const path = new URL(request.url).pathname;
-  if (
-    !/^\/api\/sandbox(?:\/(send|verify|resume|signup|logout|link))?$/.test(path)
-  )
+  if (!/^\/api\/shop(?:\/(send|verify|resume|signup|logout|link))?$/.test(path))
     return new Response(null, { status: 404 });
   const headers = new Headers({ "Cache-Control": "private, no-store" });
   try {
@@ -73,7 +71,15 @@ async function handler(request: Request) {
         return new Response(body, { status, headers });
       },
     };
-    const response = await serveShop(shop, host, req, res, auth, origin);
+    const response = await serveShop(
+      shop,
+      host,
+      req,
+      res,
+      auth,
+      origin,
+      "/api/shop",
+    );
     if (response instanceof Response) return response;
   } catch {
     // No credentials, partial cookies or provider errors in the response.

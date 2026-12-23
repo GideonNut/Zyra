@@ -1,4 +1,5 @@
 "use client";
+import { shopApi } from "@/lib/merchant/shop-api";
 
 import { useEffect, useRef, useState } from "react";
 import { Download, RefreshCw, LockKeyhole, CheckCircle2 } from "@/design-system/icons";
@@ -32,7 +33,7 @@ function download(report: Report, slug: string) {
 }
 
 async function requestReport(context: string, day: string, signal?: AbortSignal, key?: string): Promise<Result> {
-  const response = await fetch("/api/sandbox", {
+  const response = await fetch(shopApi, {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "x-shop-session": context },
     body: JSON.stringify({ key, command: { action: key ? "close" : "read", day } }),

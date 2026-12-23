@@ -11,14 +11,14 @@ import { localAuth } from "../scripts/sandbox/auth.mjs";
 import { createShop } from "../scripts/sandbox/shop.mjs";
 import { overviewQuery } from "../src/db/admin-overview.ts";
 import { withMerchant } from "../src/db/merchant-session.ts";
-import { GET, POST } from "../src/app/api/sandbox/[[...action]]/route.ts";
+import { GET, POST } from "../src/app/api/shop/[[...action]]/route.ts";
 
 const env = {
   BETTER_AUTH_URL: "https://shop.example.test",
   BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
   ZYRA_PROFILE_KEY: randomBytes(32).toString("hex"),
 };
-const request = new Request(env.BETTER_AUTH_URL + "/api/sandbox");
+const request = new Request(env.BETTER_AUTH_URL + "/api/shop");
 test("Next.js endpoint fails closed without configuration and declines test backdoors", async () => {
   assert.equal((await GET(request)).status, 503);
   for (const action of ["review", "login"]) {
@@ -295,4 +295,13 @@ test("only owners provision staff and revocation ends the cashier session", asyn
   );
   await assert.rejects(shop.snapshot(cashier.token), { status: 401 });
   assert.equal(await auth.resume(staff, ""), null);
+});
+
+import { shopMode } from "../src/lib/merchant/shop-api.ts";
+test("only explicit local development uses the standalone sandbox", async () => {
+  assert.deepEqual(shopMode("development", "1"), {hosted:false, endpoint:"/api/sandbox"});
+  for (const [mode,flag] of [["production","1"],["production"],["development"],["development","0"],["test","1"]]) {
+    assert.deepEqual(shopMode(mode,flag), {hosted:true,endpoint:"/api/shop"});
+  }
+  assert.equal((await GET(new Request(env.BETTER_AUTH_URL+"/api/sandbox"))).status,404);
 });
