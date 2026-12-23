@@ -775,6 +775,7 @@ async function authPost(action: string, body: object = {}) {
     body: JSON.stringify(body),
   });
   if (response.status === 429) throw new Error("rate-limit");
+  if (response.status >= 500) throw new Error("unavailable");
   if (!response.ok) throw new Error();
   return response.json();
 }
@@ -883,7 +884,9 @@ function ProviderLogin() {
             }
           } catch (err) {
             setError(
-              err instanceof Error && err.message === "rate-limit"
+              err instanceof Error && err.message === "unavailable"
+                ? "Sign-in is temporarily unavailable. Try again in a moment."
+                : err instanceof Error && err.message === "rate-limit"
                 ? "Too many attempts. Wait a minute and try again."
                 : email
                   ? "Check the code or request a new one."

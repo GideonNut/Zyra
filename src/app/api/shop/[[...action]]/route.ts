@@ -13,26 +13,45 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 async function initialize() {
-  const pool = getPostgres();
-  const config = await enableHosted(pool, process.env);
-  const { origin } = config;
-  const auth = await localAuth(pool, origin, emailDelivery(process.env));
-  const provider = diditSandbox(process.env, origin);
-  const shop = await createShop(
-    pool,
-    undefined,
-    provider,
-    stagingWallets(process.env),
-  );
-  return {
-    shop,
-    auth: {
-      ...auth,
-      link: legacyLink(pool, { ...config, workflow: provider.workflow }),
-    },
-    origin,
-    host: new URL(origin).host,
-  };
+  let stage = "database configuration";
+  try {
+    const pool = getPostgres();
+    stage = "hosted settings and Neon connection";
+    const config = await enableHosted(pool, process.env);
+    const { origin } = config;
+    stage = "email delivery";
+    const deliver = emailDelivery(process.env);
+    stage = "authentication";
+    const auth = await localAuth(pool, origin, deliver);
+    stage = "Didit configuration";
+    const provider = diditSandbox(process.env, origin);
+    stage = "merchant services";
+    const shop = await createShop(
+      pool,
+      undefined,
+      provider,
+      stagingWallets(process.env),
+    );
+    return {
+      shop,
+      auth: {
+        ...auth,
+        link: legacyLink(pool, { ...config, workflow: provider.workflow }),
+      },
+      origin,
+      host: new URL(origin).host,
+    };
+  } catch (error) {
+    // Never log exception text, database URLs, cookies or provider credentials.
+    if (error instanceof Error) {
+      if (error.message === "Missing secure deployment settings")
+        stage = "auth origin, secret or profile key";
+      if (error.message === "Unexpected Neon database")
+        stage = "Neon branch or bootstrap";
+    }
+    console.error("[shop] Startup failed at", stage);
+    throw error;
+  }
 }
 let pending: ReturnType<typeof initialize> | undefined;
 async function handler(request: Request) {
@@ -40,6 +59,15 @@ async function handler(request: Request) {
   if (!/^\/api\/shop(?:\/(send|verify|resume|signup|logout|link))?$/.test(path))
     return new Response(null, { status: 404 });
   const headers = new Headers({ "Cache-Control": "private, no-store" });
+  // A missing shop cookie cannot authorize a snapshot. Keep the public sign-in
+  // form available even when a provider is temporarily unavailable.
+  if (
+    request.method === "GET" &&
+    path === "/api/shop" &&
+    !/(?:^|; *)zyra-shop=[a-f0-9]{64}(?:;|$)/.test(request.headers.get("cookie") ?? "")
+  ) {
+    return Response.json({ error: "Sign in to continue." }, { status: 401, headers });
+  }
   try {
     pending ??= initialize().catch((error) => {
       pending = undefined;

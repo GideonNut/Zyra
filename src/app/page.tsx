@@ -1,8 +1,8 @@
 "use client";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 import { Button as Action } from "@/design-system";
-import { Menu, X, Copy, ArrowUpRight, ChevronRight } from "@/design-system/icons";
-import { Panel, Profile } from "@/components/workspace";
+import { Menu, X, Copy, ArrowUpRight, ChevronRight, RefreshCw } from "@/design-system/icons";
+import { BrandLine, Panel, Profile } from "@/components/workspace";
 
 import { Management, managementSection, LocalLogin, useLocalShop, LocalInvoice, LocalTools, ShopSignOut } from "@/components/local-shop";
 import { DailySales } from "@/components/daily-sales";
@@ -41,9 +41,21 @@ function SignedOutHome({ error }: { error?: string }) {
   const params = useSearchParams();
   // Keep identity verification callbacks on the existing sign-in path.
   if (params.has("access") || params.has("verificationSessionId") || params.has("status")) {
-    if (error) return <main className="work work-card">
-      <p role="alert">{error}</p><Button onClick={() => location.reload()}>Try again</Button>
-    </main>;
+    if (error) return (
+      <div className="work work-access">
+        <BrandLine label="Merchant access" />
+        <main className="work-card access-error" aria-labelledby="access-title">
+          <div role="alert">
+            <h1 id="access-title">Sign-in unavailable</h1>
+            <p>We couldn’t reach your account. Wait a moment and try again.</p>
+          </div>
+          <div className="access-recovery">
+            <Button onClick={() => location.reload()}><RefreshCw size={17} />Try again</Button>
+            <Link href="/" className="zy-button" data-kind="secondary">Back to home</Link>
+          </div>
+        </main>
+      </div>
+    );
     return <LocalLogin />;
   }
   return <Landing />;

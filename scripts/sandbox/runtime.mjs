@@ -5,17 +5,28 @@ export function shopConfig(pool) {
   if (!config) assertLocal(pool);
   return config;
 }
+// Decode only canonical encodings. Buffer.from alone silently truncates malformed input.
+function profileKey(value) {
+  if (typeof value !== "string") return;
+  if (/^[0-9a-f]{64}$/i.test(value)) return Buffer.from(value, "hex");
+  if (/^[A-Za-z0-9+/]{43}=$/.test(value)) {
+    const bytes = Buffer.from(value, "base64");
+    if (bytes.length === 32 && bytes.toString("base64") === value) return bytes;
+  }
+}
+
 export async function enableHosted(pool, env) {
   const origin = new URL(env.BETTER_AUTH_URL);
   const secret = env.BETTER_AUTH_SECRET;
-  const key = env.ZYRA_PROFILE_KEY;
+  const key = profileKey(env.ZYRA_PROFILE_KEY);
   if (
     origin.protocol !== "https:" ||
     origin.origin !== env.BETTER_AUTH_URL ||
     !secret ||
     secret.length < 32 ||
-    !/^[0-9a-f]{64}$/i.test(key ?? "") ||
-    secret === key
+    !key ||
+    profileKey(secret)?.equals(key) ||
+    Buffer.from(secret).equals(key)
   )
     throw Error("Missing secure deployment settings");
   const {
@@ -32,7 +43,7 @@ export async function enableHosted(pool, env) {
   const config = {
     origin: origin.origin,
     secret,
-    profileKey: Buffer.from(key, "hex"),
+    profileKey: key,
   };
   hosted.set(pool, config);
   return config;

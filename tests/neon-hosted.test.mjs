@@ -20,7 +20,11 @@ const env = {
 };
 const request = new Request(env.BETTER_AUTH_URL + "/api/shop");
 test("Next.js endpoint fails closed without configuration and declines test backdoors", async () => {
-  assert.equal((await GET(request)).status, 503);
+  const signedOut = await GET(request);
+  assert.equal(signedOut.status, 401);
+  assert.equal(signedOut.headers.get("cache-control"), "private, no-store");
+  const sessionRequest = new Request(request.url,{headers:{cookie:"zyra-shop="+randomBytes(32).toString("hex")}});
+  assert.equal((await GET(sessionRequest)).status, 503);
   for (const action of ["review", "login"]) {
     const res = await POST(
       new Request(request.url + "/" + action, { method: "POST" }),
@@ -196,10 +200,7 @@ test("Next handler uses secure cookies, open email registration and PostgreSQL t
       .status,
     403,
   );
-  assert.equal(
-    (await call("/send", { email: "invalid" })).status,
-    400,
-  );
+  assert.equal((await call("/send", { email: "invalid" })).status, 400);
   assert.equal(otp, undefined);
   assert.equal((await call("/send", { email })).status, 200);
   assert.ok(otp);
@@ -299,9 +300,70 @@ test("only owners provision staff and revocation ends the cashier session", asyn
 
 import { shopMode } from "../src/lib/merchant/shop-api.ts";
 test("only explicit local development uses the standalone sandbox", async () => {
-  assert.deepEqual(shopMode("development", "1"), {hosted:false, endpoint:"/api/sandbox"});
-  for (const [mode,flag] of [["production","1"],["production"],["development"],["development","0"],["test","1"]]) {
-    assert.deepEqual(shopMode(mode,flag), {hosted:true,endpoint:"/api/shop"});
+  assert.deepEqual(shopMode("development", "1"), {
+    hosted: false,
+    endpoint: "/api/sandbox",
+  });
+  for (const [mode, flag] of [
+    ["production", "1"],
+    ["production"],
+    ["development"],
+    ["development", "0"],
+    ["test", "1"],
+  ]) {
+    assert.deepEqual(shopMode(mode, flag), {
+      hosted: true,
+      endpoint: "/api/shop",
+    });
   }
-  assert.equal((await GET(new Request(env.BETTER_AUTH_URL+"/api/sandbox"))).status,404);
+  assert.equal(
+    (await GET(new Request(env.BETTER_AUTH_URL + "/api/sandbox"))).status,
+    404,
+  );
+});
+
+test("hosted setup accepts the same 32 bytes in hex or padded Base64 and rejects malformed or reused keys", async () => {
+  const pool = {
+    query: async () => ({
+      rows: [
+        {
+          branch: "br-raspy-mountain-bo7t4r7s",
+          db: "neondb",
+          initialized: true,
+        },
+      ],
+    }),
+  };
+  const bytes = randomBytes(32);
+  const hex = bytes.toString("hex");
+  const b64 = bytes.toString("base64");
+  for (const value of [hex, hex.toUpperCase(), b64]) {
+    const config = await enableHosted(pool, {
+      ...env,
+      ZYRA_PROFILE_KEY: value,
+    });
+    assert.deepEqual(config.profileKey, bytes);
+  }
+  for (const value of [
+    undefined,
+    "",
+    hex.slice(1),
+    b64.slice(0, -1),
+    b64 + "!",
+    b64.slice(0, 42) + "B=",
+    randomBytes(33).toString("base64"),
+  ]) {
+    await assert.rejects(
+      enableHosted(pool, { ...env, ZYRA_PROFILE_KEY: value }),
+      /Missing secure/,
+    );
+  }
+  await assert.rejects(
+    enableHosted(pool, {
+      ...env,
+      ZYRA_PROFILE_KEY: b64,
+      BETTER_AUTH_SECRET: hex,
+    }),
+    /Missing secure/,
+  );
 });
