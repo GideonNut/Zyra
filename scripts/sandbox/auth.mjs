@@ -65,7 +65,6 @@ export async function localAuth(pool, origin, deliver) {
     const data = send
       ? { ...z.strictObject({ email }).parse(body), type: "sign-in" }
       : z.strictObject({ email, otp: z.string().regex(/^\d{6}$/) }).parse(body);
-    if (config && !config.emails.has(data.email)) throw new AccessError(403);
     const path = send ? "email-otp/send-verification-otp" : "sign-in/email-otp";
     const receipt = { email: data.email, accepted: false };
     const response = await delivery.run(receipt, () =>
@@ -89,8 +88,6 @@ export async function localAuth(pool, origin, deliver) {
       headers: new Headers({ cookie: req.headers.cookie ?? "" }),
     });
     if (!session?.user.emailVerified) throw new AccessError(401);
-    if (config && !config.emails.has(session.user.email))
-      throw new AccessError(403);
     return session.user;
   }
   async function authorize(req, token) {

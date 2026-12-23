@@ -17,7 +17,6 @@ const env = {
   BETTER_AUTH_URL: "https://shop.example.test",
   BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
   ZYRA_PROFILE_KEY: randomBytes(32).toString("hex"),
-  ZYRA_TEST_EMAILS: "owner@example.test",
 };
 const request = new Request(env.BETTER_AUTH_URL + "/api/sandbox");
 test("Next.js endpoint stays off by default and declines test backdoors", async () => {
@@ -59,7 +58,7 @@ test("only a signed one-time claim can connect the verified user to both importe
   const owner = account.address.toLowerCase();
   const user = {
     id: randomUUID(),
-    email: env.ZYRA_TEST_EMAILS,
+    email: "owner@example.test",
     emailVerified: true,
   };
   const f = fixture({ slug: "rice-shop" });
@@ -127,7 +126,7 @@ test("only a signed one-time claim can connect the verified user to both importe
   );
 });
 
-test("Next handler uses secure cookies, email allowlist and PostgreSQL through sign-in, signup, inventory and logout", async (t) => {
+test("Next handler uses secure cookies, open email registration and PostgreSQL through sign-in, signup, inventory and logout", async (t) => {
   const { pool, close } = await localPostgres();
   t.after(close);
   const original = process.env;
@@ -193,15 +192,15 @@ test("Next handler uses secure cookies, email allowlist and PostgreSQL through s
     }
     return result;
   }
-  const email = env.ZYRA_TEST_EMAILS;
+  const email = "owner@example.test";
   assert.equal(
     (await call("/send", { email }, { origin: "https://unrelated.test" }))
       .status,
     403,
   );
   assert.equal(
-    (await call("/send", { email: "unrelated@example.test" })).status,
-    403,
+    (await call("/send", { email: "invalid" })).status,
+    400,
   );
   assert.equal(otp, undefined);
   assert.equal((await call("/send", { email })).status, 200);

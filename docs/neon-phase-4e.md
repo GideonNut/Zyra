@@ -6,10 +6,9 @@ Choose **Enable payments** to enter an address and tax ID. These are self-report
 
 ## Optional Crossmint staging test
 
-Use a dedicated [staging project](https://staging.crossmint.com/console/projects/apiKeys). Add these server-only settings to the isolated environment before starting the shop.
+Use a dedicated [staging project](https://staging.crossmint.com/console/projects/apiKeys). Add the server-only key to the isolated environment before starting the shop.
 
 - `CROSSMINT_STAGING_API_KEY` needs the `wallets.create` scope.
-- `CROSSMINT_TEST_EMAIL` is optional. If set, enter a comma-separated list of permitted tester email addresses. An existing single address still restricts access to that address.
 
 Crossmint only runs in Gmail or Resend mode with a staging key after verified login and approved Didit identity. The server requests one EVM and one Stellar smart wallet with email recovery, checks owner, signer, recovery state and address, and stores only public addresses in the staging table. Check status retries missing entries using the same per-business and chain idempotency key. Provider wallets can survive disposal of the database. An existing wallet for the same email may be returned.
 

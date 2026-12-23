@@ -1,5 +1,4 @@
 import { assertLocal } from "../migration/local.mjs";
-import { z } from "zod";
 const hosted = new WeakMap();
 export function shopConfig(pool) {
   const config = hosted.get(pool);
@@ -19,16 +18,6 @@ export async function enableHosted(pool, env) {
     secret === key
   )
     throw Error("Missing secure deployment settings");
-  const emails = new Set(
-    z
-      .array(z.email())
-      .min(1)
-      .parse(
-        (env.ZYRA_TEST_EMAILS ?? "")
-          .split(",")
-          .map((x) => x.trim().toLowerCase()),
-      ),
-  );
   const {
     rows: [row],
   } =
@@ -44,7 +33,6 @@ export async function enableHosted(pool, env) {
     origin: origin.origin,
     secret,
     profileKey: Buffer.from(key, "hex"),
-    emails,
   };
   hosted.set(pool, config);
   return config;

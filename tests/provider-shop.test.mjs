@@ -63,7 +63,7 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
   const calls = [];
   const keys = [];
   const wallets = stagingWallets(
-    { CROSSMINT_STAGING_API_KEY: "mock", CROSSMINT_TEST_EMAIL: email },
+    { CROSSMINT_STAGING_API_KEY: "mock" },
     async (url, options) => {
       assert.equal(url, "https://staging.crossmint.com/api/2025-06-09/wallets");
       const body = JSON.parse(options.body);
@@ -246,12 +246,12 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
   assert.equal(rows.rows[0].count, "1");
 });
 
-test("staging requires a designated email and rejects unexpected wallet control", async () => {
+test("staging accepts any valid email and rejects unexpected wallet control", async () => {
   assert.equal(stagingWallets({}), null);
   const email = "test@example.test";
   let data;
   const create = stagingWallets(
-    { CROSSMINT_STAGING_API_KEY: "fake", CROSSMINT_TEST_EMAIL: email },
+    { CROSSMINT_STAGING_API_KEY: "fake" },
     async () => Response.json(data),
   );
   const signer = { type: "email", email };
@@ -263,9 +263,11 @@ test("staging requires a designated email and rejects unexpected wallet control"
     config,
     address: "0x" + "2".repeat(40),
   };
-  await assert.rejects(create("shop", "another@example.test", "evm"), {
+  await assert.rejects(create("shop", "invalid", "evm"), {
     status: 403,
   });
+  data = valid;
+  assert.equal(await create("shop", email, "evm"), valid.address);
   for (const override of [
     { owner: "other" },
     { address: "invalid" },

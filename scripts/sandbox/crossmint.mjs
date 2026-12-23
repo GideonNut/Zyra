@@ -7,17 +7,13 @@ import {
 } from "../../src/db/merchant-session.ts";
 import { shopConfig } from "./runtime.mjs";
 
-// Mounted only with real OTP delivery. The optional staging allowlist can narrow access further.
+// Mounted only with real OTP delivery.
 export function stagingWallets(env, request = fetch) {
   const key = env.CROSSMINT_STAGING_API_KEY;
-  const allowed = env.CROSSMINT_TEST_EMAIL?.split(",").map((value) =>
-    value.trim().toLowerCase(),
-  );
   if (!key) return null;
   return async (business, email, chainType) => {
     if (
       !z.email().safeParse(email).success ||
-      (allowed && !allowed.includes(email)) ||
       !["evm", "stellar"].includes(chainType)
     )
       throw new AccessError(403);

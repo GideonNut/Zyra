@@ -15,7 +15,7 @@ export const staffRequest = z.strictObject({
   }),
 });
 
-export async function setAccess(db, ctx, command, key, user, config) {
+export async function setAccess(db, ctx, command, key, user) {
   if (
     ctx.role !== "owner" ||
     !ctx.permissions.includes("staff.manage") ||
@@ -24,8 +24,6 @@ export async function setAccess(db, ctx, command, key, user, config) {
   )
     throw new AccessError(403);
   const { email, role } = command;
-  if (role !== "remove" && config && !config.emails.has(email))
-    throw new AccessError(403);
   const fingerprint = digest(
     JSON.stringify([ctx.business, ctx.actor, email, role]),
   );

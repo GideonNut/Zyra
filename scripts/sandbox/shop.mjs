@@ -206,7 +206,7 @@ export async function createShop(pool, deliver, provider, createWallet) {
       if (command.action === "startKyc")
         await startKyc(db, ctx, command.previous);
       else if (command.action === "staff")
-        await setAccess(db, ctx, command, key, user, shopConfig(pool));
+        await setAccess(db, ctx, command, key, user);
       else if (command.action !== "read") {
         if (command.action === "record")
           await db.query(
