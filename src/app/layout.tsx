@@ -18,6 +18,8 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const sandbox = process.env.NEXT_PUBLIC_ZYRA_NEON_TEST === "1" || process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_ZYRA_LOCAL_SHOP === "1";
+
 export const metadata: Metadata = {
   title: "Zyra",
   description: "Generate instant invoices with QR codes for fast payments",
@@ -31,7 +33,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        <script src="https://js.paystack.co/v1/inline.js" async></script>
+        {!sandbox && <script src="https://js.paystack.co/v1/inline.js" async></script>}
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
@@ -39,7 +41,7 @@ export default function RootLayout({
         <BrandProvider>
           <ThemeProvider>
             <ThirdwebProvider>
-              <AutoConnect client={client} />
+              {!sandbox && <AutoConnect client={client} />}
               <BrandHeadClient />
               <MerchantProvider>{children}</MerchantProvider>
             </ThirdwebProvider>

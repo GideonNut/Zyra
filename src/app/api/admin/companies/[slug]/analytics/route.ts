@@ -1,8 +1,9 @@
+import { adminCompanyWallet } from "@/lib/merchant-wallet-store";
+import { adminCryptoStatus } from "@/lib/admin-payment-status";
 import { isAdmin, loginRequired } from "@/lib/admin-session";
 import { NextRequest, NextResponse } from 'next/server';
 import { getBrandBySlug } from '@/lib/brand-storage';
 import {
-  hasCryptoPaymentConfiguration,
   hasMobileMoneyPaymentConfiguration,
 } from '@/lib/payment-methods';
 import { getAllCompanyInvoices } from '@/lib/company-invoice-storage';
@@ -25,14 +26,14 @@ export async function GET(
       );
     }
 
-    // Get company stats
-    const stats = await getCompanyStats(slug);
-    
-    // Get recent invoices
-    const recentInvoices = await getRecentInvoices(slug);
-    
-    // Get monthly stats
-    const monthlyStats = await getMonthlyStats(slug);
+    const [invoices, crypto, wallet] = await Promise.all([
+      getAllCompanyInvoices(slug, { admin: true }),
+      getCryptoInvoices(slug),
+      adminCompanyWallet(slug),
+    ]);
+    const stats = getCompanyStats(slug, invoices, crypto);
+    const recentInvoices = getRecentInvoices(slug, invoices, crypto);
+    const monthlyStats = getMonthlyStats(slug, invoices, crypto);
 
     const companyDetails = {
       id: brand.id,
@@ -43,7 +44,7 @@ export async function GET(
       totalInvoices: stats.totalInvoices,
       totalRevenue: stats.totalRevenue,
       paymentMethods: {
-        crypto: hasCryptoPaymentConfiguration(brand.payment),
+        crypto: adminCryptoStatus(brand.payment, wallet.automatic).configured,
         mobileMoney: hasMobileMoneyPaymentConfiguration(brand.payment)
       },
       whatsapp: {
@@ -65,14 +66,8 @@ export async function GET(
 }
 
 // Helper function to get company statistics
-async function getCompanyStats(slug: string) {
+function getCompanyStats(slug: string, mobileMoneyInvoices: Awaited<ReturnType<typeof getAllCompanyInvoices>>, cryptoInvoices: Awaited<ReturnType<typeof getCryptoInvoices>>) {
   try {
-    // Get mobile money invoices
-    const mobileMoneyInvoices = await getAllCompanyInvoices(slug);
-    
-    // Get crypto invoices for this specific company
-    const cryptoInvoices = await getCryptoInvoices(slug);
-    
     const totalInvoices = mobileMoneyInvoices.length + cryptoInvoices.length;
     const totalRevenue = mobileMoneyInvoices.reduce((sum, invoice) => sum + parseFloat(invoice.amount || '0'), 0) +
                         cryptoInvoices.reduce((sum, invoice) => sum + (invoice.amountUsd || 0), 0);
@@ -119,10 +114,9 @@ async function getCryptoInvoices(slug: string) {
 }
 
 // Helper function to get recent invoices
-async function getRecentInvoices(slug: string) {
+function getRecentInvoices(slug: string, mobileMoneyInvoices: Awaited<ReturnType<typeof getAllCompanyInvoices>>, cryptoInvoices: Awaited<ReturnType<typeof getCryptoInvoices>>) {
   try {
-    const mobileMoneyInvoices = await getAllCompanyInvoices(slug);
-    const cryptoInvoices = await getCryptoInvoices(slug);
+
     
     const allInvoices = [
       ...mobileMoneyInvoices.map(invoice => ({
@@ -157,10 +151,9 @@ async function getRecentInvoices(slug: string) {
 }
 
 // Helper function to get monthly stats
-async function getMonthlyStats(slug: string) {
+function getMonthlyStats(slug: string, mobileMoneyInvoices: Awaited<ReturnType<typeof getAllCompanyInvoices>>, cryptoInvoices: Awaited<ReturnType<typeof getCryptoInvoices>>) {
   try {
-    const mobileMoneyInvoices = await getAllCompanyInvoices(slug);
-    const cryptoInvoices = await getCryptoInvoices(slug);
+
     
     const allInvoices = [
       ...mobileMoneyInvoices.map(invoice => ({

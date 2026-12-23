@@ -44,7 +44,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { WalletManagement } from "@/components/wallet-management";
 import { EmailManager } from "@/components/email-manager";
 
+const neonTest = process.env.NEXT_PUBLIC_ZYRA_NEON_TEST === "1";
 interface Company {
+  paid?: number;
+  ghs?: string;
+  products?: number;
+  ownership?: string;
+  legacyWallets?: number;
+  stagingWallets?: number;
   ownerVerified: boolean;
   id: string;
   name: string;
@@ -188,9 +195,10 @@ export default function MasterAdminPage() {
         return;
       }
       setIsAuthenticated(true);
-      void loadGlobalSettings();
+      if (!neonTest) void loadGlobalSettings();
       const companiesData = await companiesRes.json();
       setCompanies(companiesData);
+      if (neonTest) return;
 
       // Load dashboard stats
       const statsRes = await fetch('/api/admin/stats');
@@ -362,6 +370,29 @@ export default function MasterAdminPage() {
       </div>
     );
   }
+
+  if (neonTest) return (
+    <main className="mx-auto max-w-5xl p-6 space-y-5">
+      <header className="flex justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Businesses</h1>
+        <Button variant="outline" onClick={async () => {
+          await fetch("/api/admin/auth", {method:"DELETE"});
+          location.reload();
+        }}>Sign out</Button>
+      </header>
+      <p className="text-muted-foreground">Test books · Confirmed receipts in Ghana cedis · Read only</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {companies.map(c => <Card key={c.id}>
+          <CardHeader><CardTitle>{c.name}</CardTitle><span>{c.slug} · {c.ownership}</span></CardHeader>
+          <CardContent className="space-y-2">
+            <p className="text-xl font-semibold">GH₵{c.ghs}</p>
+            <p>{c.totalInvoices} invoices · {c.paid} with payments · {c.products} products</p>
+            <p>{c.legacyWallets} legacy wallets · {c.stagingWallets} staging wallets</p>
+          </CardContent>
+        </Card>)}
+      </div>
+    </main>
+  );
 
   return (
     <div className="min-h-screen bg-background">

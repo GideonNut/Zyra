@@ -1,6 +1,7 @@
+import { prepareLink, linkLogin, unlinkLogin } from "@/lib/merchant/sign-in-link";
 import { companyOwner } from "@/lib/company-ownership";
 import { validOwner } from "@/lib/company-claim";
-import { challenge, login, sameSite, sessionOwner } from "@/lib/merchant/session";
+import { challenge, login, sameSite, sessionOwner, sessionIdentity, originOf } from "@/lib/merchant/session";
 import { business, profiles, register } from "@/lib/merchant/profile";
 import { mode, verification } from "@/lib/merchant/kyc";
 
@@ -15,7 +16,8 @@ export async function POST(request: Request) {
   let stage = "request";
   try {
     const body = await request.json();
-    const { action, owner, signature, slug } = body;
+    const { action, signature, slug } = body;
+    let { owner } = body;
     if (["challenge", "login", "session", "status", "logout"].includes(action)) stage = action;
     if (action === "logout") {
       await sessionOwner(request, null, true);
@@ -30,7 +32,21 @@ export async function POST(request: Request) {
       }
       return Response.json({});
     }
-    if (await sessionOwner(request) !== owner) return fail("Sign in to Zyra.", 401);
+    const identity = await sessionIdentity(request);
+    if (!identity || identity.signer !== owner) return fail("Sign in to Zyra.", 401);
+    owner = identity.owner;
+    if (["prepareLink", "linkLogin", "unlinkLogin"].includes(action)) {
+      if (identity.signer !== owner) return fail("Use your original wallet.", 403);
+      const profile = (await profiles().doc(owner).get()).data();
+      if (!profile?.slug || await companyOwner(profile.slug) !== owner) return fail("Owner required.", 403);
+      if (action === "prepareLink") {
+        const message = await prepareLink(originOf(request), owner, body.alias);
+        return message ? Response.json({ message }) : fail("Choose a different sign-in.");
+      }
+      const ok = action === "unlinkLogin" ? await unlinkLogin(owner)
+        : await linkLogin(originOf(request), owner, body.alias, body.signatures);
+      return ok ? Response.json({}) : fail("Unable to change sign-in. Existing merchant profiles cannot be merged.", 409);
+    }
     if (action === "identity") {
       const { state } = await verification(owner).catch(() => ({ state: "unavailable" }));
       return Response.json({ state }, { headers: { "Cache-Control": "private, no-store" } });
@@ -47,7 +63,8 @@ export async function POST(request: Request) {
     const kyc = action === "session" ? {} : await verification(owner, action === "start").catch(() => ({ state: "unavailable" }));
     return Response.json({
       ...kyc, mode: mode(), testPaystack: !!process.env.PAYSTACK_SECRET_KEY?.startsWith("sk_test_"),
-      authorized, slug: profile?.slug, name: profile?.name,
+      authorized, merchantOwner: owner, linked: !!profile?.additionalLogin,
+      contactEmail: identity.signer === owner ? profile?.email : undefined, slug: profile?.slug, name: profile?.name,
     },
       { headers: { "Cache-Control": "private, no-store" } });
   } catch {

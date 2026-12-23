@@ -8,8 +8,9 @@ export async function GET(
 ) {
   try {
     const { slug } = await params;
-    if (!await sessionOwner(_req, slug)) return NextResponse.json({ error: "Merchant sign-in required." }, { status: 403 });
-    const invoices = await getAllCompanyInvoices(slug);
+    const owner = await sessionOwner(_req, slug);
+    if (!owner) return NextResponse.json({ error: "Merchant sign-in required." }, { status: 403 });
+    const invoices = await getAllCompanyInvoices(slug, { owner });
     return NextResponse.json({ invoices });
   } catch (error) {
     console.error("Error fetching company invoices:", error);

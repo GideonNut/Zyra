@@ -15,6 +15,10 @@ export async function POST(request: Request) {
     const today = dayOf(Date.now());
     if (typeof day !== "string" || !/^20\d\d-\d\d-\d\d$/.test(day) || day > today ||
         !Number.isFinite(Date.parse(day)) || dayOf(day) !== day) return fail("Choose a valid day up to today.");
+    // Never wait on a second database inside a Firestore transaction.
+    const rehearsal = action === "read" && slug && process.env.ZYRA_REHEARSAL_READS === "1"
+      ? await import("@/db/rehearsal") : null;
+    const preview = rehearsal ? await rehearsal.compare(slug, { owner }, null, data => data, "receipts") : null;
     const db = getFirestoreInstance();
     const network = getStellarNetwork();
     const reports = db.collection("merchantReports").doc(owner + ":" + (slug || "")).collection("days");
@@ -25,7 +29,16 @@ export async function POST(request: Request) {
       if (saved) return { report: saved, history };
       async function records(name: string, key = "merchantOwner", value = owner) {
         const query = db.collection(name).where(slug ? "companySlug" : key, "==", slug || value);
-        return (await tx.get(query)).docs.filter(d => slug || !d.get("companySlug")).map(d => d.data());
+        const docs = (await tx.get(query)).docs.filter(d => slug || !d.get("companySlug"));
+        if (preview && rehearsal && name === COLLECTIONS.COMPANY_INVOICES) {
+          const rows = docs.map(d => ({ ...d.data(), id: d.id })) as import("@/lib/company-invoice-storage").CompanyInvoice[];
+          try {
+            return rehearsal.receipts(slug, rows, preview) as FirebaseFirestore.DocumentData[];
+          } catch {
+            console.warn("Sales snapshot changed. Using Firestore.");
+          }
+        }
+        return docs.map(d => d.data());
       }
       const receiver = !slug && network === "testnet" ?
         (await tx.get(db.collection("stellarTestnetMerchantWallets").doc(owner + ":"))).get("receiver") : undefined;

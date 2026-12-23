@@ -1,12 +1,12 @@
+import { adminCompanyWallet } from "@/lib/merchant-wallet-store";
+import { adminCryptoStatus } from "@/lib/admin-payment-status";
 import { isAdmin, loginRequired } from "@/lib/admin-session";
-import { companyOwner } from "@/lib/company-ownership";
 import { getFirestoreInstance } from "@/lib/firestore";
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllBrands, getBrandBySlug } from '@/lib/brand-storage';
 import { getAllCompanyInvoices } from '@/lib/company-invoice-storage';
 import { getAllCompanyCryptoInvoices } from '@/lib/crypto-invoice-storage';
 import {
-  hasCryptoPaymentConfiguration,
   hasMobileMoneyPaymentConfiguration,
 } from '@/lib/payment-methods';
 
@@ -14,17 +14,26 @@ import {
 export async function GET() {
   if (!await isAdmin()) return loginRequired();
   try {
+    if (process.env.NEXT_PUBLIC_ZYRA_NEON_TEST === "1") {
+      if (process.env.ZYRA_NEON_TEST !== "1") return new Response(null, {status:404});
+      const {overviewQuery} = await import("@/db/admin-overview");
+      const {readNeonOverview} = await import("@/lib/postgres");
+      return NextResponse.json(await readNeonOverview(overviewQuery), {headers:{"Cache-Control":"private, no-store"}});
+    }
     const brands = await getAllBrands();
     const companies = [];
 
     for (const brand of brands) {
       try {
         // Get company stats
-        const stats = await getCompanyStats(brand.slug);
+        const [stats, wallet] = await Promise.all([
+          getCompanyStats(brand.slug),
+          adminCompanyWallet(brand.slug),
+        ]);
         
         companies.push({
           id: brand.id,
-          ownerVerified: Boolean(await companyOwner(brand.slug)),
+          ownerVerified: wallet.ownerVerified,
           name: brand.name,
           slug: brand.slug,
           createdAt: brand.createdAt || new Date().toISOString(),
@@ -32,7 +41,7 @@ export async function GET() {
           totalInvoices: stats.totalInvoices,
           totalRevenue: stats.totalRevenue,
           paymentMethods: {
-            crypto: hasCryptoPaymentConfiguration(brand.payment),
+            crypto: adminCryptoStatus(brand.payment, wallet.automatic).configured,
             mobileMoney: hasMobileMoneyPaymentConfiguration(brand.payment),
             cash: !!brand.payment?.cashEnabled,
           },
@@ -154,7 +163,7 @@ export async function POST(request: NextRequest) {
 async function getCompanyStats(slug: string) {
   try {
     // Get mobile money invoices
-    const mobileMoneyInvoices = await getAllCompanyInvoices(slug);
+    const mobileMoneyInvoices = await getAllCompanyInvoices(slug, { admin: true });
     
     // Get crypto invoices for this specific company
     const cryptoInvoices = await getCryptoInvoices(slug);

@@ -7,6 +7,7 @@ allowBuilds:
   '@firebase/util': false
   bufferutil: false
   core-js: false
+  esbuild: false
   keccak: false
   protobufjs: false
   sharp: false

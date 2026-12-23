@@ -32,6 +32,7 @@ interface AdvancedFilterProps {
   onClearFilters: () => void;
   className?: string;
   salesDashboardMode?: boolean;
+  manualPaymentsOnly?: boolean;
 }
 
 const STATUS_OPTIONS = [
@@ -50,8 +51,10 @@ export function AdvancedFilter({
   onFiltersChange, 
   onClearFilters, 
   className,
+  manualPaymentsOnly = false,
   salesDashboardMode = false
 }: AdvancedFilterProps) {
+  const paymentMethods = manualPaymentsOnly ? [PAYMENT_METHOD_OPTIONS[0], { value: "cash", label: "Cash", icon: "💵" }] : PAYMENT_METHOD_OPTIONS;
   const [isOpen, setIsOpen] = useState(false);
 
   const updateFilter = (key: keyof FilterState, value: unknown) => {
@@ -183,7 +186,7 @@ export function AdvancedFilter({
               <div className="space-y-2">
                 <Label>Payment Method</Label>
                 <div className="flex flex-wrap gap-2">
-                  {PAYMENT_METHOD_OPTIONS.map((method) => (
+                  {paymentMethods.map((method) => (
                     <Button
                       key={method.value}
                       variant={filters.paymentMethod.includes(method.value) ? "default" : "outline"}
@@ -325,8 +328,8 @@ export function AdvancedFilter({
             ))}
             {filters.paymentMethod.map(method => (
               <Badge key={method} variant="secondary" className="gap-1">
-                {PAYMENT_METHOD_OPTIONS.find(m => m.value === method)?.icon}
-                {PAYMENT_METHOD_OPTIONS.find(m => m.value === method)?.label}
+                {paymentMethods.find(m => m.value === method)?.icon}
+                {paymentMethods.find(m => m.value === method)?.label}
                 <X 
                   className="h-3 w-3 cursor-pointer" 
                   onClick={() => togglePaymentMethod(method)}

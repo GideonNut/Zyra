@@ -47,7 +47,7 @@ export interface CompanyCryptoInvoice {
 
 export type CompanyInvoice = CompanyMobileMoneyInvoice | CompanyCryptoInvoice | CompanyCashInvoice;
 
-export async function getAllCompanyInvoices(slug: string): Promise<CompanyInvoice[]> {
+export async function getAllCompanyInvoices(slug: string, actor?: import("../db/rehearsal").Actor): Promise<CompanyInvoice[]> {
   try {
     const db = getFirestoreInstance();
     const snapshot = await db.collection(COLLECTIONS.COMPANY_INVOICES)
@@ -59,11 +59,16 @@ export async function getAllCompanyInvoices(slug: string): Promise<CompanyInvoic
       ...doc.data(),
     })) as CompanyInvoice[];
 
-    return invoices.sort((a, b) => {
+    invoices.sort((a, b) => {
       const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return bTime - aTime;
     });
+    if (actor && process.env.ZYRA_REHEARSAL_READS === "1") {
+      const { compare, receipts } = await import("../db/rehearsal");
+      return compare(slug, actor, invoices, data => receipts(slug, invoices, data), "receipts");
+    }
+    return invoices;
   } catch (error) {
     console.error('Error fetching company invoices from Firestore:', error);
     return [];

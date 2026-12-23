@@ -1,3 +1,4 @@
+import { signInLink } from "./sign-in-link";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { verifyEOASignature } from "thirdweb/auth";
@@ -14,7 +15,7 @@ const sessions = () => getFirestoreInstance().collection("merchantSessions");
 // A TLS-terminating proxy can change both the host and protocol seen by Next.
 // Bind the login message to the browser origin only after an exact match with
 // the configured HTTPS app. Never trust arbitrary forwarded host headers.
-function originOf(request: Request) {
+export function originOf(request: Request) {
   const configured = process.env.NEXT_PUBLIC_APP_URL;
   if (configured) {
     try {
@@ -58,13 +59,14 @@ export async function login(request: Request, owner: string, signature: string) 
   const secret = random();
   const key = hash(nonce);
   // Atomic create consumes the nonce even if two login requests race.
-  await sessions().doc(key).create({ owner, digest: hash(secret), expiresAt: new Date(Date.now() + 8 * 3600000) });
+  const version = (await signInLink(owner).get()).get("version") ?? null;
+  await sessions().doc(key).create({ owner, version, digest: hash(secret), expiresAt: new Date(Date.now() + 8 * 3600000) });
   jar.delete(cookie + "-challenge");
   jar.set(cookie, key + "." + secret, { ...options, maxAge: 8 * 3600 });
   return true;
 }
 
-export async function sessionOwner(request: Request, slug?: unknown, logout = false) {
+export async function sessionIdentity(request: Request, logout = false) {
   if (request.method !== "GET" && !sameSite(request)) return;
   const jar = await cookies();
   const value = jar.get(cookie)?.value;
@@ -79,6 +81,15 @@ export async function sessionOwner(request: Request, slug?: unknown, logout = fa
     return;
   }
   if (!(row.expiresAt.toMillis() > Date.now())) return;
+  // Linking and revocation both invalidate sessions from the previous binding.
+  const link = (await signInLink(row.owner).get()).data();
+  if ((link?.version ?? null) !== (row.version ?? null) || (link && !validOwner(link.owner))) return;
+  return { signer: row.owner as string, owner: (link?.owner ?? row.owner) as string };
+}
+
+export async function sessionOwner(request: Request, slug?: unknown, logout = false) {
+  const row = await sessionIdentity(request, logout);
+  if (!row) return;
   if (slug != null && (typeof slug !== "string" || !slug || await companyOwner(slug) !== row.owner)) return;
   return row.owner;
 }

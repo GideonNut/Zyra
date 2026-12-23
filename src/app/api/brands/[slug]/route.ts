@@ -1,9 +1,10 @@
+import { adminCompanyWallet } from "@/lib/merchant-wallet-store";
 import { isAdmin, loginRequired } from "@/lib/admin-session";
 import { NextResponse } from "next/server";
 import { getBrandBySlug, saveBrand } from "@/lib/brand-storage";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ slug: string }> }
 ) {
   try {
@@ -14,7 +15,25 @@ export async function GET(
       return NextResponse.json({ error: "Brand not found" }, { status: 404 });
     }
     
-    if (!await isAdmin() && brand.whatsapp) {
+    const admin = await isAdmin();
+    const includeWallet = new URL(req.url).searchParams.get("includeWallet") === "1";
+    if (includeWallet && !admin) return loginRequired();
+    if (process.env.ZYRA_REHEARSAL_READS === "1" && brand.inventory?.items) {
+      const { compare, inventory, enabled } = await import("@/db/rehearsal");
+      if (enabled(slug)) {
+        const owner = admin ? undefined : await (await import("@/lib/merchant/session")).sessionOwner(req, slug);
+        const items = brand.inventory.items;
+        if (admin || owner) brand.inventory.items = await compare(slug, owner ? { owner } : { admin: true },
+          items, data => inventory(items, data), "products");
+      }
+    }
+    if (includeWallet) {
+      const { automatic } = await adminCompanyWallet(slug);
+      return NextResponse.json({ brand, automatic }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+    if (!admin && brand.whatsapp) {
       brand.whatsapp = { enabled: Boolean(brand.whatsapp.enabled) };
     }
     return NextResponse.json(brand, {

@@ -6,6 +6,7 @@ let db: Firestore | undefined;
 
 // Initialize Firebase Admin
 export function getFirestoreInstance(): Firestore {
+  if (process.env.NEXT_PUBLIC_ZYRA_NEON_TEST === "1") throw Error("Firestore disabled in Neon test mode");
   if (db) {
     return db;
   }

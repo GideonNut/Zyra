@@ -72,7 +72,7 @@ export async function GET() {
 async function getCompanyStats(slug: string) {
   try {
     // Get mobile money invoices
-    const mobileMoneyInvoices = await getAllCompanyInvoices(slug);
+    const mobileMoneyInvoices = await getAllCompanyInvoices(slug, { admin: true });
     
     // Get crypto invoices for this specific company
     const cryptoInvoices = await getCryptoInvoices(slug);

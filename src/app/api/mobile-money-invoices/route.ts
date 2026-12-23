@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ invoices: rows.docs.map(row => row.data()) });
     }
     
-    const invoices = await getAllCompanyInvoices(companySlug);
+    const invoices = await getAllCompanyInvoices(companySlug, { owner });
     return NextResponse.json({ invoices });
   } catch (error) {
     console.error('Error fetching mobile money invoices:', error);

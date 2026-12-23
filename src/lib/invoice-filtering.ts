@@ -71,7 +71,7 @@ export function filterInvoices(invoices: Invoice[], filters: FilterState): Invoi
 
     // Payment method filter
     if (filters.paymentMethod.length > 0) {
-      const paymentMethod = invoice.paymentMethod === "crypto" ? "crypto" : "mobile_money";
+      const paymentMethod = invoice.paymentMethod === "card" ? "mobile_money" : invoice.paymentMethod;
       if (!filters.paymentMethod.includes(paymentMethod)) {
         return false;
       }
@@ -123,13 +123,7 @@ export function filterInvoices(invoices: Invoice[], filters: FilterState): Invoi
 }
 
 export function getInvoiceStatus(invoice: Invoice): string {
-  if (invoice.paymentMethod !== "crypto") {
-    return "paid"; // Mobile money invoices are always paid when they appear
-  } else {
-    // For crypto payments, we'd need to check payment status
-    // For now, assuming they're paid if they appear in the list
-    return "paid";
-  }
+  return invoice.status.toLowerCase();
 }
 
 export function getInvoiceAmount(invoice: Invoice): number {

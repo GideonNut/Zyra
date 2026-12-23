@@ -93,6 +93,7 @@ function getInventoryItemEffectivePrice(item: InventoryItem | undefined, quantit
 type FormValues = z.infer<typeof formSchema>;
 
 interface PaymentFormProps {
+  merchantAddress?: string;
   verified?: boolean;
   sandbox?: boolean;
   testPaystack?: boolean;
@@ -100,14 +101,15 @@ interface PaymentFormProps {
   onSuccess?: (link?: string) => void;
 }
 
-export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaystack }: PaymentFormProps = {}) {
+export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sandbox, testPaystack }: PaymentFormProps = {}) {
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [selectedNetworkId, setSelectedNetworkId] = useState<number | "stellar">("stellar");
   const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
   const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "thirdweb_crypto" | "cash">("mobile_money");
-  const account = useActiveAccount();
+  const activeAddress = useActiveAccount()?.address;
+  const seller = merchantAddress || activeAddress;
   const needsStellarReceiver = paymentMethod === "thirdweb_crypto" && selectedNetworkId === "stellar" && !receiver;
   
   const form = useForm<FormValues>({
@@ -130,7 +132,7 @@ export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaysta
     mobileMoney: hasMobileMoney,
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
-  } = paymentMethodsForBrand(brand, Boolean(account?.address), Boolean(receiver));
+  } = paymentMethodsForBrand(brand, Boolean(seller), Boolean(receiver));
   const mobileMoneyAvailable = hasMobileMoney || !!brand?.payment?.skipPayments;
   const manual = paymentMethod === "cash" || (paymentMethod === "mobile_money" && brand?.payment?.skipPayments);
   const testUnavailable = sandbox && (paymentMethod === "thirdweb_crypto" ? selectedNetworkId !== "stellar" : !testPaystack);
@@ -269,7 +271,7 @@ export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaysta
                 amount: toStroops(values.amount),
               },
               asset,
-              merchantOwner: account?.address.toLowerCase(),
+              merchantOwner: seller?.toLowerCase(),
               companySlug: slug,
             }),
           });
@@ -283,7 +285,7 @@ export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaysta
           if (deferred || !data.ready) shareLink = data.link;
           else window.open(data.link, "_blank", "noopener,noreferrer");
         } else {
-          if (!account?.address) {
+          if (!seller) {
             alert("Your session has ended. Sign in again.");
             return;
           }
@@ -300,10 +302,10 @@ export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaysta
               title: values.customerName,
               description: values.description || undefined,
               amount: values.amount,
-              seller: account.address,
+              seller,
               chainId: selectedNetworkId,
               currencySymbol: selectedReceiveCurrency,
-              merchantOwner: account?.address.toLowerCase(),
+              merchantOwner: seller?.toLowerCase(),
               companySlug: slug,
             }),
           });
@@ -338,7 +340,7 @@ export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaysta
                 ? values.email
                 : `${values.phoneNumber}@mobilemoney.gh`,
             companySlug: slug,
-            merchantOwner: account?.address.toLowerCase(),
+            merchantOwner: seller?.toLowerCase(),
             skipPayment: shouldSkipPayment,
             paymentMethod: values.paymentMethod,
             selectedItems: values.selectedItems.map((item) => ({
@@ -486,7 +488,7 @@ export function PaymentForm({ onSuccess, receiver, verified, sandbox, testPaysta
                         onClick={() => {
                           field.onChange("thirdweb_crypto");
                           setPaymentMethod("thirdweb_crypto");
-                          if (!account?.address) setSelectedNetworkId("stellar");
+                          if (!seller) setSelectedNetworkId("stellar");
                           form.setValue("currency", "CRYPTO");
                           form.setValue("selectedItems", []);
                         }}

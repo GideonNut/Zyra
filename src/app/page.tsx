@@ -1,8 +1,11 @@
 "use client";
 
+import { localShop, LocalLogin, useLocalShop, LocalInvoice, LocalTools } from "@/components/local-shop";
 import { nextBatch, validReference } from "@/lib/settlement-refs";
 import { ConnectButton, WalletConnectButton } from "@/components/connect-button";
 import { DisconnectButton } from "@/components/disconnect-button";
+import { EmailAccess } from "@/components/email-access";
+import { getAddress } from "thirdweb/utils";
 import { MerchantWalletNotice, WalletSetup, useMerchantWallet } from "@/components/merchant-wallet";
 import { MerchantBar, MerchantLogin, useMerchant } from "@/components/merchant-access";
 import { PaymentForm } from "@/components/payment-form";
@@ -134,15 +137,19 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showInterestFormAfterInvoice, setShowInterestFormAfterInvoice] = useState(false);
-  const [salesDashboardMode, setSalesDashboardMode] = useState(false);
+  const [normalMode, setSalesDashboardMode] = useState(false);
   const [inventoryDialogOpen, setInventoryDialogOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
-  const { brand, slug } = useBrand();
+  const { brand: liveBrand, slug } = useBrand();
+  const shop = useLocalShop();
+  const brand = shop.brand ?? liveBrand;
+  const salesDashboardMode = localShop || normalMode;
   const access = useMerchant(slug, "dashboard");
   const authorized = access.data?.authorized;
+  const merchantAddress = access.data?.merchantOwner ? getAddress(access.data.merchantOwner) : account?.address;
   const merchantWallet = useMerchantWallet(
-    !authorized || (slug && !brand) ? undefined : account, slug, slug ? getStellarReceiver(brand?.payment) : undefined
+    !authorized || (slug && !brand) ? undefined : account, slug, slug ? getStellarReceiver(brand?.payment) : undefined, access.data?.merchantOwner
   );
   const stellarReceiver = merchantWallet.address;
   const isMainAppExperience = !slug;
@@ -196,7 +203,7 @@ function Dashboard() {
 
       const dashboardParams = new URLSearchParams();
       if (stellarReceiver) dashboardParams.set("receiver", stellarReceiver);
-      if (account?.address) dashboardParams.set("seller", account.address);
+      if (merchantAddress) dashboardParams.set("seller", merchantAddress);
       const linksUrl = slug
         ? `/api/payment-links?companySlug=${encodeURIComponent(slug)}`
         : dashboardParams.toString()
@@ -245,10 +252,10 @@ function Dashboard() {
     } finally {
       if (load === latestLoad.current) setLoading(false);
     }
-  }, [account?.address, slug, stellarReceiver, fetchMobileMoneyInvoices]);
+  }, [account?.address, merchantAddress, slug, stellarReceiver, fetchMobileMoneyInvoices]);
 
   useEffect(() => {
-    if (!account?.address || !authorized) {
+    if (localShop || !account?.address || !authorized) {
       latestLoad.current++;
       previousDashboard.current = null;
       setPaymentLinks([]);
@@ -266,7 +273,7 @@ function Dashboard() {
   ].filter(validReference))], [paymentLinks, mobileMoneyInvoices, savedInvoices]);
 
   useEffect(() => {
-    if (!account?.address || !invoiceRefs.length) return;
+    if (localShop || !account?.address || !invoiceRefs.length) return;
     const unpaid = new Set(paymentLinks.filter(link =>
       link.status !== "paid" && link.destinationToken?.symbol === "USDC"
     ).map(link => link.id));
@@ -343,6 +350,7 @@ function Dashboard() {
   };
 
   const getAllInvoices = useCallback((): Invoice[] => {
+    if (shop.data) return shop.data.invoices;
     const cryptoInvoices: Invoice[] = paymentLinks.map(link => ({
       id: link.id,
       title: link.title,
@@ -378,7 +386,7 @@ function Dashboard() {
     }));
 
     return [...cryptoInvoices, ...mobileInvoices];
-  }, [paymentLinks, mobileMoneyInvoices, getPaymentStatus]);
+  }, [paymentLinks, mobileMoneyInvoices, getPaymentStatus, shop.data]);
 
   const salesAnalytics = useMemo(() => {
     const records = getAllInvoices();
@@ -399,11 +407,11 @@ function Dashboard() {
     };
 
     records.forEach((invoice) => {
-      const createdAt = invoice.createdAt || invoice.paidAt || new Date().toISOString();
+      const createdAt = (localShop && invoice.paidAt) || invoice.createdAt || invoice.paidAt || new Date().toISOString();
       const timestamp = new Date(createdAt).getTime();
       if (!Number.isFinite(timestamp)) return;
 
-      const isCompleted = invoice.status === 'Paid' || invoice.paymentMethod !== 'crypto';
+      const isCompleted = invoice.status.toLowerCase() === "paid";
       if (!isCompleted) return;
 
       const amount = (() => {
@@ -453,7 +461,7 @@ function Dashboard() {
       profit: number;
       items: Array<{ id: string; name: string; quantity: number; revenue: number; cost: number; profit: number }>;
     }>>((acc, invoice) => {
-      const isCompleted = invoice.status === 'Paid' || invoice.paymentMethod !== 'crypto';
+      const isCompleted = invoice.status.toLowerCase() === "paid";
       if (!isCompleted) return acc;
 
       const selectedItems = (invoice as { metadata?: { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata?.selectedItems;
@@ -612,7 +620,7 @@ function Dashboard() {
     }
   };
 
-  if (!account && !access.restoring) {
+  if (!localShop && !account && !access.restoring) {
     return (
       <div className="min-h-screen bg-background">
         {/* Header */}
@@ -1151,9 +1159,11 @@ function Dashboard() {
     );
   }
 
-  if (!access.restoring && !access.data?.authorized) return <MerchantLogin access={access} />;
+  if (!localShop && !access.restoring && !access.data?.authorized) return <MerchantLogin access={access} />;
 
-  if (loading || !account || !access.data?.authorized) {
+  if (localShop && shop.signedOut) return <LocalLogin />;
+  if (localShop && !shop.data && shop.error) return <p role="alert">{shop.error}</p>;
+  if (localShop ? !shop.data : loading || !account || !access.data?.authorized) {
     return (
       <div className="min-h-screen bg-background">
         <header className="border-b border-border bg-card">
@@ -1254,6 +1264,7 @@ function Dashboard() {
         <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 gap-2 md:gap-4">
           <div className="flex items-center gap-2 md:gap-3">
             <Image
+              unoptimized={localShop}
               src="/zyra-logo.png"
               alt="Zyra"
               width={120}
@@ -1263,21 +1274,22 @@ function Dashboard() {
           </div>
           <div className="flex items-center gap-2 md:gap-4">
             <ThemeToggle />
-            <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+            {(!localShop || shop.can("sales.create")) && <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
               <DialogTrigger asChild>
                 <Button size="sm" className="text-xs md:text-sm">
                   <Plus className="w-3 h-3 md:w-4 md:h-4 mr-1 md:mr-2" />
-                  <span className="hidden sm:inline">{salesDashboardMode ? "Record Sale" : "Create Invoice"}</span>
-                  <span className="sm:hidden">{salesDashboardMode ? "Sale" : "Create"}</span>
+                  <span className="hidden sm:inline">{!localShop && salesDashboardMode ? "Record Sale" : "Create Invoice"}</span>
+                  <span className="sm:hidden">{!localShop && salesDashboardMode ? "Sale" : "Create"}</span>
                 </Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Create Invoice</DialogTitle>
+                  {localShop && <DialogDescription>Save a test invoice. Record payment separately after approval.</DialogDescription>}
                 </DialogHeader>
-                <PaymentForm verified={access.data.state === "approved"} sandbox={access.data.mode === "sandbox"} testPaystack={access.data.testPaystack} receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />
+                {localShop ? <LocalInvoice shop={shop} done={() => setIsModalOpen(false)} /> : access.data && <PaymentForm merchantAddress={merchantAddress} verified={access.data.state === "approved"} sandbox={access.data.mode === "sandbox"} testPaystack={access.data.testPaystack} receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />}
               </DialogContent>
-            </Dialog>
+            </Dialog>}
 
             <Dialog open={!!createdLink} onOpenChange={open => { if (!open) setCreatedLink(""); }}>
               <DialogContent className="sm:max-w-md">
@@ -1306,6 +1318,7 @@ function Dashboard() {
               </Dialog>
             )}
 
+            {!localShop && <>
             <div className="hidden sm:flex items-center gap-2 md:gap-3">
               <DisconnectButton variant="outline" size="sm" className="text-xs">
                 {access.email ? "Sign out" : "Disconnect"}
@@ -1316,6 +1329,7 @@ function Dashboard() {
                 {access.email ? "Sign out" : "Disconnect"}
               </DisconnectButton>
             </div>
+            </>}
           </div>
         </div>
       </header>
@@ -1337,30 +1351,34 @@ function Dashboard() {
               <button onClick={() => navigator.clipboard.writeText(location.origin + "/pay/" + invoice.id)}>Copy link</button>
             </div>)}
           </section>}
+          {localShop ? <LocalTools shop={shop} /> : account && access.data && <>
           <MerchantBar merchant={access.data} slug={slug}>
             <Dialog key={account.address + (slug || "")}>
               <DialogTrigger className="underline underline-offset-4">Payment settings</DialogTrigger>
-              <DialogContent className="sm:max-w-md">
+              <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle>Payment settings</DialogTitle>
                   <DialogDescription>Account details and recovery options</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-1 text-sm">
-                  <p className="font-medium">Connected wallet</p>
-                  <p className="break-all font-mono text-muted-foreground">{account.address}</p>
+                  <p className="font-medium">Receiving wallet</p>
+                  <p className="break-all font-mono text-muted-foreground">{merchantAddress}</p>
                 </div>
+                {access.data.contactEmail && !access.email && <EmailAccess account={account}
+                  email={access.data.contactEmail} linked={!!access.data.linked} refresh={access.refresh} />}
                 <MerchantWalletNotice account={account} slug={slug} wallet={merchantWallet} />
               </DialogContent>
             </Dialog>
           </MerchantBar>
           <WalletSetup wallet={merchantWallet} />
+          </>}
         </div>
 
         <div className="space-y-4 md:space-y-6">
           {/* Stats Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
             {salesDashboardMode ? (
-              <>
+              (!localShop || shop.can("sales.read")) && <>
                 <Card>
                   <CardContent className="px-3 md:px-6 py-3 md:py-4">
                     <div className="flex items-center justify-between gap-2">
@@ -1394,7 +1412,7 @@ function Dashboard() {
                     </div>
                   </CardContent>
                 </Card>
-                <Dialog>
+                {(!localShop || shop.can("reports.read")) && <Dialog>
                   <DialogTrigger asChild>
                     <Card className="cursor-pointer hover:border-primary/50 transition-colors">
                       <CardContent className="px-3 md:px-6 py-3 md:py-4">
@@ -1465,7 +1483,7 @@ function Dashboard() {
                       )}
                     </div>
                   </DialogContent>
-                </Dialog>
+                </Dialog>}
               </>
             ) : (
               <>
@@ -1512,7 +1530,7 @@ function Dashboard() {
                 </Card>
               </>
             )}
-            {salesDashboardMode && (
+            {salesDashboardMode && (!localShop || shop.can("stock.read")) && (
               <Card className="cursor-pointer hover:border-primary/50 transition-colors">
                 <CardContent className="px-3 md:px-6 py-3 md:py-4">
                   <div className="flex items-center justify-between gap-2">
@@ -1541,6 +1559,7 @@ function Dashboard() {
             )}
           </div>
 
+          {(!localShop || shop.can("sales.read")) && <>
           {/* Advanced Filter */}
           <Card className="shadow-lg">
             <CardHeader className="pb-3 md:pb-4">
@@ -1551,6 +1570,7 @@ function Dashboard() {
                 filters={filters}
                 onFiltersChange={setFilters}
                 onClearFilters={clearFilters}
+                manualPaymentsOnly={localShop}
                 salesDashboardMode={salesDashboardMode}
               />
             </CardContent>
@@ -1675,7 +1695,7 @@ function Dashboard() {
                               <TableCell className="py-3 md:py-4 hidden md:table-cell">
                                 <Badge variant="outline" className="text-xs whitespace-nowrap">
                                   {invoice.paymentMethod !== "crypto"
-                                    ? invoice.paymentMethod === "card" ? "Card" : "Mobile Money"
+                                    ? invoice.paymentMethod === "cash" ? "Cash" : invoice.paymentMethod === "card" ? "Card" : "Mobile Money"
                                     : `Crypto`
                                   }
                                 </Badge>
@@ -1712,7 +1732,15 @@ function Dashboard() {
                                     <Eye className="h-3 w-3 mr-1" />
                                     <span className="hidden sm:inline">{salesDashboardMode ? "View" : "Open"}</span>
                                   </Button>
-                                  {salesDashboardMode && (
+                                  {localShop ? shop.can("sales.create") && invoice.status === "Unpaid" && (
+                                    <Button size="sm" disabled={shop.busy}
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        void shop.run({ action: "record", invoiceId: invoice.id });
+                                      }}>
+                                      {invoice.paymentMethod === "cash" ? "Record cash" : "Record MoMo"}
+                                    </Button>
+                                  ) : salesDashboardMode && (
                                     <Button
                                       variant="destructive"
                                       size="sm"
@@ -1739,6 +1767,7 @@ function Dashboard() {
               </div>
             </CardContent>
           </Card>
+          </>}
         </div>
       </main>
 
@@ -1782,7 +1811,7 @@ function Dashboard() {
                 <div className="rounded-lg border border-border/50 p-3">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Method</p>
                   <p className="mt-1 font-medium">
-                    {selectedInvoice.paymentMethod === "card"
+                    {selectedInvoice.paymentMethod === "cash" ? "Cash" : selectedInvoice.paymentMethod === "card"
                       ? "Card"
                       : selectedInvoice.paymentMethod === "mobile_money"
                         ? "Mobile Money"

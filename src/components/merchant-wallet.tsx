@@ -44,10 +44,10 @@ async function provision(owner: string, slug: string, key: string): Promise<Wall
 // Share one operation across React strict-mode remounts.
 const pending = new Map<string, Promise<Wallet>>();
 
-export function useMerchantWallet(account: Account | undefined, slug = "", configured?: string) {
+export function useMerchantWallet(account: Account | undefined, slug = "", configured?: string, merchantOwner?: string) {
   const [wallet, setWallet] = useState<Wallet>();
   const [attempt, setAttempt] = useState(0);
-  const owner = account?.address.toLowerCase();
+  const owner = account && (merchantOwner || account.address.toLowerCase());
   const key = owner && !configured && getStellarNetwork() === "testnet" ? owner + ":" + slug : "";
   useEffect(() => {
     if (!key || !owner) return;

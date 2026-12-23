@@ -13,6 +13,7 @@ import { authenticate, loadSession, merchantRequest, MerchantRequestError } from
 export { merchantRequest };
 
 export type Merchant = {
+  merchantOwner?: string; linked?: boolean; contactEmail?: string;
   testPaystack?: boolean; name?: string; slug?: string; authorized: boolean; state?: KycState; mode: "sandbox" | "live";
 };
 // Cache presentation data only for the connected account. Every private
@@ -113,14 +114,14 @@ export function MerchantLogin({ access }: { access: ReturnType<typeof useMerchan
       <Link href="/" className="block text-sm underline">Other wallets</Link>
     </> : access.email ? <>
       {access.data && !access.data.authorized ?
-        <p>This email doesn’t have access to this business. Sign in with the email you used to register it.</p> :
+        <p>This sign-in isn’t linked to this business. Connect your original wallet, then open Payment settings → Email sign-in.</p> :
         <>
           <p role="alert">{access.error}</p>
           <Button className="w-full" disabled={access.busy} onClick={access.signIn}>
             {access.busy ? "Signing you in…" : "Try again"}
           </Button>
         </>}
-      <DisconnectButton className="w-full">Use another email</DisconnectButton>
+      <DisconnectButton className="w-full">Switch sign-in method</DisconnectButton>
     </> : <>
       <p className="break-all text-sm text-muted-foreground">{access.owner}</p>
       {access.data && !access.data.authorized ? <p>Only the registered owner can open this business. Switch wallets or contact Zyra if your company has no owner yet.</p> :

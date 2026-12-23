@@ -9,10 +9,10 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { adminCryptoStatus, type AutomaticWallet } from "@/lib/admin-payment-status";
 import * as XLSX from "xlsx";
 import { Upload, FileSpreadsheet, AlertCircle, ArrowLeft } from "lucide-react";
 import {
-  hasCryptoPaymentConfiguration,
   hasMobileMoneyPaymentConfiguration,
 } from "@/lib/payment-methods";
 
@@ -134,6 +134,7 @@ export default function BrandEditorPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [brand, setBrand] = useState<Brand | null>(null);
+  const [automatic, setAutomatic] = useState<AutomaticWallet>("unknown");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -145,10 +146,13 @@ export default function BrandEditorPage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/brands/${slug}`);
+        const res = await fetch(`/api/brands/${slug}?includeWallet=1`, { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to load brand");
         const data = await res.json();
-        if (!cancelled) setBrand(data);
+        if (!cancelled) {
+          setBrand(data.brand);
+          setAutomatic(data.automatic);
+        }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Failed to load brand";
         if (!cancelled) setError(message);
@@ -353,6 +357,7 @@ export default function BrandEditorPage() {
   }
 
   if (!brand) return null;
+  const crypto = adminCryptoStatus(brand.payment, automatic);
 
   return (
     <div className="min-h-screen p-8 bg-background">
@@ -850,10 +855,8 @@ export default function BrandEditorPage() {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
                 <span className="text-sm text-muted-foreground">Crypto</span>
-                <span className={`text-sm ${hasCryptoPaymentConfiguration(brand.payment) ? "text-green-600" : "text-amber-600 dark:text-amber-500"}`}>
-                  {hasCryptoPaymentConfiguration(brand.payment)
-                    ? "Enabled (Stellar address configured)"
-                    : "Unavailable (add Stellar address)"}
+                <span className={`text-sm ${crypto.configured ? "text-green-600" : "text-amber-600 dark:text-amber-500"}`}>
+                  {crypto.label}
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
@@ -888,7 +891,7 @@ export default function BrandEditorPage() {
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
-              <label htmlFor="brand-payment-receiver" className="text-sm text-muted-foreground">Stellar Receiver (G...)</label>
+              <label htmlFor="brand-payment-receiver" className="text-sm text-muted-foreground">Manual Stellar address (optional)</label>
               <input
                 id="brand-payment-receiver"
                 className="w-full px-3 py-2 rounded border border-border bg-background font-mono"
@@ -901,7 +904,7 @@ export default function BrandEditorPage() {
                     ...(e.target.value ? {} : { cryptoEnabled: false }),
                   }
                 })}
-                placeholder="G... Stellar public key"
+                placeholder={automatic === "ready" ? "Using automatic wallet" : "G... Stellar public key"}
               />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">

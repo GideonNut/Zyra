@@ -52,7 +52,7 @@ test("signed signup, session replay protection, hosted decision checks and owner
     return { createTime:{seconds:1,nanoseconds:0}, id:key.split("/").pop(), data:()=>row, exists:!!row, get:k=>row?.[k] };
   }
   const db = {collection,batch:()=>({create:(ref,data)=>ref.create(data),commit:async()=>{}}),runTransaction(fn) {
-    const operation=pending.then(()=>fn({get:ref=>ref.get(),update:(ref,data)=>ref.update(data),create:(ref,data)=>ref.create(data),set:(ref,data)=>ref.update(data)}));
+    const operation=pending.then(()=>fn({delete:ref=>rows.delete(ref.key),get:ref=>ref.get(),update:(ref,data)=>ref.update(data),create:(ref,data)=>ref.create(data),set:(ref,data)=>ref.update(data)}));
     pending=operation.catch(()=>{});
     return operation;
   }};
@@ -286,6 +286,44 @@ test("signed signup, session replay protection, hosted decision checks and owner
   assert.equal(rows.get("cctpTestnet/stl_1").state,"minting");
   assert.deepEqual(await second.json(),result);
   assert.equal([...rows.keys()].filter(k=>k.includes("/days/")).length,1);
+  // Only a fresh proof from both signers can link a new login.
+  const emailWallet = await generateAccount({client:createThirdwebClient({clientId:"mock"})});
+  const alias = emailWallet.address.toLowerCase();
+  const grant = await (await call("prepareLink",{alias})).json();
+  const original = await wallet.signMessage(grant);
+  const secondary = await emailWallet.signMessage(grant);
+  const bindLogin = signatures => call("linkLogin",{alias,signatures});
+  assert.equal((await bindLogin([original,original])).status,409);
+  rows.set("merchantProfiles/"+alias,{slug:"other"});
+  assert.equal((await bindLogin([original,secondary])).status,409);
+  rows.delete("merchantProfiles/"+alias);
+  assert.equal((await bindLogin([original,secondary])).status,200);
+  assert.equal((await bindLogin([original,secondary])).status,409);
+  const primaryCookie = jar.get("zyra-merchant");
+  const challenge = await (await call("challenge",{owner:alias})).json();
+  assert.equal((await call("login",{owner:alias,signature:await emailWallet.signMessage(challenge)})).status,200);
+  const aliasCookie = jar.get("zyra-merchant");
+  const linkedSession = rows.get("merchantSessions/"+aliasCookie.value.split(".")[0]);
+  linkedSession.expiresAt = {toMillis:()=>expiry};
+  const linked = await (await call("session",{owner:alias,slug:company.slug})).json();
+  assert.equal(linked.merchantOwner,owner);
+  assert.equal(linked.authorized,true);
+  const linkedInvoice = {...invoice,seller:wallet.address,amount:"1",chainId:8453,currencySymbol:"USDC"};
+  const linkedId = (await (await evm(req(linkedInvoice))).json()).id;
+  assert.equal(rows.get("thirdwebPaymentLinks/"+linkedId).receiver,wallet.address);
+  assert.equal((await evm(req({...linkedInvoice,seller:alias}))).status,403);
+  assert.equal((await evm(req({...linkedInvoice,merchantOwner:alias,seller:alias}))).status,403);
+  assert.equal((await stellar(req(invoice))).status,200);
+  assert.equal((await call("status",{owner:alias,slug:company.slug})).status,200);
+  assert.equal((await close(company.slug)).status,200);
+  assert.equal((await close("occupied")).status,403);
+  assert.equal((await call("unlinkLogin",{owner:alias})).status,403);
+  assert.equal((await call("unlinkLogin")).status,401);
+  jar.set("zyra-merchant",primaryCookie);
+  assert.equal((await call("unlinkLogin")).status,200);
+  jar.set("zyra-merchant",aliasCookie);
+  assert.equal((await close(company.slug)).status,403);
+  jar.set("zyra-merchant",primaryCookie);
   await call("logout");
   assert.equal((await stellar(req(invoice))).status,403);
   assert.equal((await fiat(req(card))).status,403);
