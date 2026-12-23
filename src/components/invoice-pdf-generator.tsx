@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import jsPDF from 'jspdf';
 import { Button } from './ui/button';
-import { Download, Loader2 } from 'lucide-react';
+import { Download, Loader2 } from '@/design-system/icons';
 import { MobileMoneyInvoice } from '@/lib/invoice-storage';
 
 interface InvoicePDFGeneratorProps {

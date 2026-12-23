@@ -28,7 +28,7 @@ import {
   AlertTriangle,
   Eye,
   FileText
-} from "lucide-react";
+} from "@/design-system/icons";
 
 export function WalletManagement() {
   const activeWallet = useActiveWallet();
@@ -388,7 +388,7 @@ export function WalletManagement() {
                 <div className="space-y-4">
                   <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
                     <p className="text-sm text-destructive font-medium">
-                      ⚠️ Never share your seed phrase with anyone!
+                      Warning — Never share your seed phrase with anyone!
                     </p>
                   </div>
                   
@@ -474,7 +474,7 @@ export function WalletManagement() {
                 <div className="space-y-4">
                   <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg">
                     <p className="text-sm text-destructive font-medium">
-                      ⚠️ Never share your private key with anyone!
+                      Warning — Never share your private key with anyone!
                     </p>
                   </div>
                   

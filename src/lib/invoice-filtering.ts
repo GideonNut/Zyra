@@ -1,6 +1,7 @@
 import { FilterState } from "@/components/ui/advanced-filter";
 
 export interface Invoice {
+  dueDate?: string;
   checkoutPath?: string;
   id: string;
   title: string;
@@ -72,7 +73,7 @@ export function filterInvoices(invoices: Invoice[], filters: FilterState): Invoi
 
     // Payment method filter
     if (filters.paymentMethod.length > 0) {
-      const paymentMethod = invoice.paymentMethod === "card" ? "mobile_money" : invoice.paymentMethod;
+      const paymentMethod = invoice.paymentMethod;
       if (!filters.paymentMethod.includes(paymentMethod)) {
         return false;
       }
@@ -147,7 +148,7 @@ export function getInvoiceCurrency(invoice: Invoice): string {
 
 export function getInvoiceCustomerName(invoice: Invoice): string {
   if (invoice.paymentMethod !== "crypto") {
-    return invoice.metadata?.customer_name || "Unknown Customer";
+    return invoice.metadata?.customer_name || invoice.title || "Unknown Customer";
   } else {
     return invoice.title || "Unknown Customer";
   }

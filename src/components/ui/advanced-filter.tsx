@@ -7,7 +7,7 @@ import { Label } from "./label";
 import { Badge } from "./badge";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { Calendar } from "./calendar";
-import { CalendarIcon, Filter, X, Search } from "lucide-react";
+import { Smartphone, CreditCard, Cash, Wallet, CalendarIcon, Filter, X, Search } from "@/design-system/icons";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
@@ -42,10 +42,10 @@ const STATUS_OPTIONS = [
 ];
 
 const PAYMENT_METHOD_OPTIONS = [
-  { value: "mobile_money", label: "Mobile Money", icon: "📱" },
-  { value: "card", label: "Card", icon: "💳" },
-  { value: "cash", label: "Cash", icon: "💵" },
-  { value: "crypto", label: "Crypto", icon: "₿" },
+  { value: "mobile_money", label: "Mobile Money", icon: <Smartphone aria-hidden="true" size={16} /> },
+  { value: "card", label: "Card", icon: <CreditCard aria-hidden="true" size={16} /> },
+  { value: "cash", label: "Cash", icon: <Cash aria-hidden="true" size={16} /> },
+  { value: "crypto", label: "Crypto", icon: <Wallet aria-hidden="true" size={16} /> },
 ];
 
 export function AdvancedFilter({ 
@@ -56,7 +56,7 @@ export function AdvancedFilter({
   manualPaymentsOnly = false,
   salesDashboardMode = false
 }: AdvancedFilterProps) {
-  const paymentMethods = manualPaymentsOnly ? [PAYMENT_METHOD_OPTIONS[0], { value: "cash", label: "Cash", icon: "💵" }] : PAYMENT_METHOD_OPTIONS;
+  const paymentMethods = manualPaymentsOnly ? [PAYMENT_METHOD_OPTIONS[0], PAYMENT_METHOD_OPTIONS[2]] : PAYMENT_METHOD_OPTIONS;
   const [isOpen, setIsOpen] = useState(false);
 
   const updateFilter = (key: keyof FilterState, value: unknown) => {
@@ -90,7 +90,7 @@ export function AdvancedFilter({
   };
 
   const activeFiltersCount = 
-    filters.search.length +
+    (filters.search ? 1 : 0) +
     filters.status.length +
     filters.paymentMethod.length +
     (filters.dateRange.from || filters.dateRange.to ? 1 : 0) +
@@ -103,7 +103,7 @@ export function AdvancedFilter({
       <div className="relative">
         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
         <Input
-          placeholder="Search invoices by title, customer, or description..."
+          aria-label="Search invoices" placeholder="Search invoices"
           value={filters.search}
           onChange={(e) => updateFilter("search", e.target.value)}
           className="pl-10"
@@ -111,7 +111,7 @@ export function AdvancedFilter({
       </div>
 
       {/* Filter Toggle */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {salesDashboardMode && (
           <Button
             variant="outline"
@@ -135,7 +135,7 @@ export function AdvancedFilter({
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-96 p-4" align="start">
+          <PopoverContent className="w-96 max-w-[94vw] max-h-[80dvh] overflow-y-auto rounded-2xl p-4" align="start">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold">Advanced Filters</h3>
@@ -157,7 +157,7 @@ export function AdvancedFilter({
               <div className="space-y-2">
                 <Label>Customer</Label>
                 <Input
-                  placeholder="Filter by customer name..."
+                  aria-label="Customer name" placeholder="Filter by customer name..."
                   value={filters.customer}
                   onChange={(e) => updateFilter("customer", e.target.value)}
                 />

@@ -28,6 +28,35 @@ export function emailDelivery(
   if (provider === "resend") return resendDelivery(env);
   if (provider !== "gmail")
     throw Error("Set EMAIL_PROVIDER to gmail or resend.");
+  const { user, send } = gmailSender(env, createTransport);
+  return otpDelivery("Zyra <" + user + ">", send);
+}
+
+export function gmailContactDelivery(
+  env,
+  createTransport = nodemailer.createTransport,
+) {
+  const { user, send } = gmailSender(env, createTransport);
+  return async (topic, replyTo, text) => {
+    if (
+      !z.email().safeParse(replyTo).success ||
+      !["sales", "support"].includes(topic)
+    )
+      throw Error("Invalid contact request");
+    await send({
+      from: "Zyra <" + user + ">",
+      to: [user],
+      replyTo,
+      subject:
+        topic === "sales"
+          ? "Zyra website · Sales"
+          : "Zyra website · Merchant support",
+      text,
+    });
+  };
+}
+
+function gmailSender(env, createTransport) {
   const user = env.GMAIL_USER?.trim().toLowerCase();
   const pass = env.GMAIL_APP_PASSWORD?.replaceAll(" ", "");
   if (!z.email().safeParse(user).success || !user.endsWith("@gmail.com"))
@@ -46,15 +75,18 @@ export function emailDelivery(
     disableFileAccess: true,
     disableUrlAccess: true,
   });
-  return otpDelivery("Zyra <" + user + ">", async (message) => {
-    const info = await smtp.sendMail(message);
-    if (
-      info.accepted?.length !== 1 ||
-      info.accepted[0] !== message.to[0] ||
-      info.rejected?.length
-    )
-      throw Error();
-  });
+  return {
+    user,
+    send: async (message) => {
+      const info = await smtp.sendMail(message);
+      if (
+        info.accepted?.length !== 1 ||
+        info.accepted[0] !== message.to[0] ||
+        info.rejected?.length
+      )
+        throw Error();
+    },
+  };
 }
 
 function otpDelivery(from, send) {

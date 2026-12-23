@@ -2,9 +2,12 @@ import { initialize } from "@/db/online-payments";
 export async function POST(request: Request) {
   try {
     const { id, email } = await request.json();
-    const url = await initialize(id, email);
-    return url
-      ? Response.json({ url })
+    const accessCode = await initialize(id, email);
+    return accessCode
+      ? Response.json(
+          { accessCode },
+          { headers: { "Cache-Control": "no-store" } },
+        )
       : Response.json({ error: "Checkout unavailable" }, { status: 409 });
   } catch {
     return Response.json(

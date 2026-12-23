@@ -70,7 +70,7 @@ export default function Verification() {
 
   if (!data || !state) return <MerchantLogin access={access} />;
   const { mode, name } = data;
-  if (state === "approved") return <main className="mx-auto max-w-lg space-y-4 px-5 py-12">
+  if (state === "approved") return <main className="work work-card work-legacy mx-auto max-w-lg space-y-4 px-5 py-12">
     <p role="status">{copy.approved}</p>
     <Link className="block underline" replace href={dashboard}>Open dashboard</Link>
   </main>;
@@ -87,7 +87,7 @@ export default function Verification() {
     } catch { setError("Unable to check verification. Sign in again."); }
     finally { setBusy(false); }
   }
-  return <main className="mx-auto max-w-lg space-y-5 px-5 py-12">
+  return <main className="work work-card work-legacy mx-auto max-w-lg space-y-5 px-5 py-12">
     <p className="font-medium">{name || "Zyra"}</p>
     <h1 className="text-3xl font-semibold">Identity verification</h1>
     <section className="space-y-4 rounded-xl border bg-card p-5">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useCallback } from "react";
-import { CoinsIcon } from "lucide-react";
+import { CoinsIcon } from "@/design-system/icons";
 import { Badge } from "@/components/ui/badge";
 import { SelectWithSearch } from "@/components/ui/select-with-search";
 import { useAllChainsData } from "@/hooks/useAllChainsData";

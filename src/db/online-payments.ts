@@ -33,26 +33,36 @@ export async function initialize(
   const claim = await store.runTransaction(async (tx) => {
     const old = (await tx.get(ref)).data();
     if (old?.paid) return;
-    if (old?.url) return { url: String(old.url) };
+    if (old?.accessCode) return { accessCode: String(old.accessCode) };
+    // Existing open checkouts stored only the hosted checkout URL.
+    if (old?.url) {
+      const url = new URL(old.url);
+      if (
+        url.origin !== "https://checkout.paystack.com" ||
+        !/^\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname)
+      )
+        return;
+      return { accessCode: url.pathname.split("/")[1] };
+    }
     if (old?.creating > Date.now()) return;
     tx.set(ref, { creating: Date.now() + 20000, due: Date.now() + 60000 });
-    return { url: "" };
+    return { accessCode: "" };
   });
-  if (!claim || claim.url) return claim?.url;
+  if (!claim || claim.accessCode) return claim?.accessCode;
   const reference = id.replace("_", "-");
-  const { authorization_url: url } = await startCheckout({
+  const { access_code: accessCode } = await startCheckout({
     reference,
     email,
     amount: Number(order.amount),
     currency: "GHS",
     channels: [order.method],
-    callback_url: process.env.BETTER_AUTH_URL + "/checkout/" + id,
   });
-  await store.runTransaction(async (tx) => {
+  return store.runTransaction(async (tx) => {
     const old = (await tx.get(ref)).data();
-    if (!old?.paid) tx.set(ref, { url, due: Date.now() + 60000 });
+    if (old?.paid) return;
+    tx.set(ref, { accessCode, due: Date.now() + 60000 });
+    return accessCode as string;
   });
-  return String(url);
 }
 export async function verifyCharge(id: string, pool: Pool = getPostgres()) {
   const key = process.env.PAYSTACK_SECRET_KEY;
@@ -119,8 +129,8 @@ export async function verifyBase(
   if (order.paid) return true;
   hash = hash.toLowerCase();
   const [tx, receipt] = await Promise.all([
-    rpc<any>("eth_getTransactionByHash", [hash]),
-    rpc<any>("eth_getTransactionReceipt", [hash]),
+    rpc<{ hash: string; chainId: string; to: string | null; input: string; from: string; blockHash: string | null } | null>("eth_getTransactionByHash", [hash]),
+    rpc<{ status: string; transactionHash: string; blockHash: string; blockNumber: string; logs: { removed?: boolean; address: string; topics: string[]; data: string }[] } | null>("eth_getTransactionReceipt", [hash]),
   ]);
   if (!tx) return false;
   const token = USDC.toLowerCase();
@@ -158,7 +168,7 @@ export async function verifyBase(
     receipt.blockHash !== tx.blockHash ||
     receipt.status !== "0x1" ||
     !receipt.logs.some(
-      (l: any) =>
+      (l) =>
         !l.removed &&
         l.address.toLowerCase() === token &&
         l.topics[0] === transfer &&

@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowLeft, Clock, Calendar } from "lucide-react";
+import { ArrowLeft, Clock, Calendar } from "@/design-system/icons";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -119,13 +119,13 @@ export default function PaymentMethodsDoc() {
                 <div>
                   <h4 className="font-semibold mb-2">Receiving Networks and Currencies</h4>
                   <ul className="grid grid-cols-2 gap-2 text-sm text-muted-foreground">
-                    <li>✓ Ethereum — USDC or ETH</li>
-                    <li>✓ Optimism — USDC or ETH</li>
-                    <li>✓ Polygon — USDC or POL</li>
-                    <li>✓ Base — USDC or ETH</li>
-                    <li>✓ Arbitrum — USDC or ETH</li>
-                    <li>✓ Avalanche — USDC or AVAX</li>
-                    <li>✓ Stellar — USDC or XLM</li>
+                    <li>Ethereum — USDC or ETH</li>
+                    <li>Optimism — USDC or ETH</li>
+                    <li>Polygon — USDC or POL</li>
+                    <li>Base — USDC or ETH</li>
+                    <li>Arbitrum — USDC or ETH</li>
+                    <li>Avalanche — USDC or AVAX</li>
+                    <li>Stellar — USDC or XLM</li>
                   </ul>
                 </div>
 
@@ -247,7 +247,7 @@ export default function PaymentMethodsDoc() {
 
           <section>
             <p className="text-sm text-muted-foreground italic border-l-4 border-primary/30 pl-4">
-              💡 Pro Tip: Set up both payment methods on your account even if you don&apos;t immediately use them. 
+              Pro Tip: Set up both payment methods on your account even if you don&apos;t immediately use them.
               You can always enable or disable them per invoice.
             </p>
           </section>
@@ -256,10 +256,10 @@ export default function PaymentMethodsDoc() {
         {/* Navigation */}
         <div className="mt-12 pt-8 border-t border-border/50 flex justify-between">
           <Link href="/docs/create-first-invoice">
-            <Button variant="outline">← Creating Your First Invoice</Button>
+            <Button variant="outline">Creating Your First Invoice</Button>
           </Link>
           <Link href="/docs/mobile-money">
-            <Button>Managing Mobile Money →</Button>
+            <Button>Managing Mobile Money</Button>
           </Link>
         </div>
       </main>

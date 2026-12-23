@@ -1,4 +1,5 @@
 "use client";
+import { Check as StepCheck } from "@/design-system/icons";
 
 import { checkGas, currentStep, steps } from "@/lib/cctp/checkout";
 import { missingSessionChain } from "@/lib/cctp/wallet-error";
@@ -10,7 +11,7 @@ import { base, baseSepolia } from "thirdweb/chains";
 import { allowance, approve, balanceOf } from "thirdweb/extensions/erc20";
 import { ConnectButton, useActiveAccount, useActiveWallet, useDisconnect } from "thirdweb/react";
 import { inAppWallet, createWallet } from "thirdweb/wallets";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, CheckCircle2 } from "@/design-system/icons";
 import { client } from "@/lib/constants";
 import { getStellarNetwork, explorerTxUrl } from "@/lib/stellar";
 import type { burnPlan } from "@/lib/cctp/burn";
@@ -232,7 +233,7 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
           {steps.map((label, i) => (
             <li key={label} aria-current={step === i ? "step" : undefined}
               className={step > i ? "text-emerald-600" : step === i ? "font-semibold" : "text-muted-foreground"}>
-              {step > i ? "✓" : i + 1 + "."} {label}
+              {step > i ? <StepCheck size={16} className="inline" aria-label="Completed" /> : i + 1 + "."} {label}
             </li>
           ))}
         </ol>

@@ -1,5 +1,20 @@
 "use client";
-import Link from "next/link";
+import {
+  Mail,
+  LayoutDashboard,
+  BarChart3,
+  Wallet,
+  Copy,
+  ReceiptText,
+  Plus,
+  Search,
+  Shield,
+  CreditCard,
+  SlidersHorizontal,
+} from "@/design-system/icons";
+import { invoiceNotices } from "@/lib/merchant/notifications";
+import { Analytics } from "./analytics";
+import { money } from "@/lib/merchant/analytics";
 import { useActiveAccount } from "thirdweb/react";
 import { ConnectButton, WalletConnectButton } from "./connect-button";
 import { DisconnectButton } from "./disconnect-button";
@@ -8,13 +23,14 @@ import type { Brand, InventoryItem } from "@/contexts/brand-context";
 import type { Invoice } from "@/lib/invoice-filtering";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Panel, BrandLine } from "./workspace";
 import {
-  Dialog,
-  DialogTrigger,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+  CalendarDays,
+  Package,
+  Users,
+  Settings,
+  LogOut,
+} from "@/design-system/icons";
 
 const hosted = !(
   process.env.NODE_ENV === "development" &&
@@ -23,9 +39,17 @@ const hosted = !(
 export const localShop = true;
 const connected =
   hosted || (localShop && process.env.NEXT_PUBLIC_LOCAL_PROVIDERS === "1");
-type Product = InventoryItem & { sku: string; priceMinor: string };
+type Product = InventoryItem & {
+  sku: string;
+  priceMinor: string;
+  minimum?: number;
+};
 type Snapshot = {
-  team: { email: string; role: string; pending: boolean }[];
+  createdInvoiceId?: string;
+  preferences?: { category: string; accent?: string; note?: string };
+  preferredMethod?: string;
+  wallets?: { chain: "evm" | "stellar"; address: string }[];
+  team: { email: string; role: string; pending: boolean; expires?: string }[];
   slug: string;
   businesses: { slug: string; name: string }[];
   session: string;
@@ -144,7 +168,10 @@ export function useLocalShop() {
       clearTimeout(timer);
     };
   }, [data, busy]);
-  async function run(command: { action: string; [field: string]: unknown }) {
+  async function run(
+    command: { action: string; [field: string]: unknown },
+    saved?: (data: Snapshot) => void,
+  ) {
     if (!localShop || busy || !data) return false;
     setBusy(true);
     setError("");
@@ -180,6 +207,7 @@ export function useLocalShop() {
         return true;
       }
       setData(result);
+      saved?.(result);
       return true;
     } catch {
       setError("Connection lost. Retry the same request to check it.");
@@ -188,6 +216,50 @@ export function useLocalShop() {
       setBusy(false);
     }
   }
+  // Keep the inbox current without polling hidden tabs or overwriting a newer mutation.
+  useEffect(() => {
+    if (!data || busy) return;
+    const controller = new AbortController();
+    let loading = false;
+    async function updateInbox() {
+      if (loading || document.hidden || location.hash !== "#notifications")
+        return;
+      loading = true;
+      try {
+        const response = await fetch("/api/sandbox", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          location.reload();
+          return;
+        }
+        if (!response.ok) return;
+        const next: Snapshot = await response.json();
+        if (controller.signal.aborted || location.hash !== "#notifications")
+          return;
+        if (next.session !== data?.session) {
+          location.reload();
+          return;
+        }
+        setData((previous) => (previous === data ? next : previous));
+      } catch {
+        /* The next visible refresh will retry. */
+      } finally {
+        loading = false;
+      }
+    }
+    const timer = setInterval(updateInbox, 60000);
+    document.addEventListener("visibilitychange", updateInbox);
+    window.addEventListener("hashchange", updateInbox);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", updateInbox);
+      window.removeEventListener("hashchange", updateInbox);
+    };
+  }, [data, busy]);
   const brand: Brand | undefined = data
     ? {
         id: "local",
@@ -200,14 +272,22 @@ export function useLocalShop() {
   return { data, brand, run, error, busy, setError, signedOut, can };
 }
 
-function ImportBusiness({ email, kind }: { email: string; kind: string }) {
+function ImportBusiness({
+  email,
+  kind,
+  expanded,
+}: {
+  email: string;
+  kind: string;
+  expanded: boolean;
+}) {
   const account = useActiveAccount();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState(false);
   return (
-    <details className="rounded-lg border p-3 text-sm">
+    <details open={expanded} className="rounded-lg border p-3 text-sm">
       <summary className="cursor-pointer font-medium">
-        Already have a Zyra business?
+        Link an existing business with WalletConnect or email
       </summary>
       <div className="grid gap-3 pt-3">
         <p>
@@ -267,20 +347,24 @@ function ImportBusiness({ email, kind }: { email: string; kind: string }) {
 }
 
 function LocalRegistration({
+  linkWallet = false,
   back,
   email,
 }: {
+  linkWallet?: boolean;
   back: () => void;
   email?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [kind, setKind] = useState("individual");
+  const [customHandle, setCustomHandle] = useState(false);
+  const [handle, setHandle] = useState("");
   const code = useRef("");
   const [created, setCreated] = useState<{ slug: string; code: string }>();
   if (created)
     return (
-      <main className="mx-auto max-w-md space-y-4 p-6 pt-20">
+      <main className="work-card space-y-4">
         <h1 className="text-2xl font-semibold">Business registered</h1>
         <p>
           Save this test access code for <strong>{created.slug}</strong>. It
@@ -293,9 +377,11 @@ function LocalRegistration({
       </main>
     );
   return (
-    <main className="mx-auto max-w-md space-y-4 p-6 pt-12">
+    <main className="work-card work-register space-y-4">
       <h1 className="text-2xl font-semibold">Register your business</h1>
-      {hosted && email && <ImportBusiness email={email} kind={kind} />}
+      {hosted && email && (
+        <ImportBusiness email={email} kind={kind} expanded={linkWallet} />
+      )}
       <p className="text-sm text-muted-foreground">
         Test shop · Use fictional details. You can create invoices and record
         cash or MoMo sales immediately.
@@ -338,13 +424,35 @@ function LocalRegistration({
       >
         <label>
           Business name
-          <Input name="name" required minLength={2} maxLength={80} />
+          <Input
+            name="name"
+            placeholder="Accra Coffee"
+            onChange={(e) => {
+              if (!customHandle)
+                setHandle(
+                  e.target.value
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .slice(0, 48)
+                    .replace(/^-|-$/g, ""),
+                );
+            }}
+            autoComplete="organization"
+            required
+            minLength={2}
+            maxLength={80}
+          />
         </label>
         <label>
           Business handle
           <Input
             name="slug"
             placeholder="accra-coffee"
+            value={handle}
+            onChange={(e) => {
+              setHandle(e.target.value.toLowerCase());
+              setCustomHandle(!!e.target.value);
+            }}
             autoCapitalize="none"
             required
             pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]"
@@ -380,10 +488,18 @@ function LocalRegistration({
         </label>
         <label>
           Phone
-          <Input name="phone" type="tel" required maxLength={40} />
+          <Input
+            name="phone"
+            autoComplete="tel"
+            type="tel"
+            required
+            maxLength={40}
+          />
         </label>
         {error && <p role="alert">{error}</p>}
-        <Button disabled={busy}>Register business</Button>
+        <Button disabled={busy}>
+          {busy ? "Registering…" : "Register business"}
+        </Button>
         <Button disabled={busy} variant="outline" type="button" onClick={back}>
           Back to sign-in
         </Button>
@@ -396,208 +512,265 @@ function LocalVerification({ shop }: { shop: Shop }) {
   const verification = shop.data?.verification;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [activating, setActivating] = useState(false);
-  const returned = useRef(false);
-  useEffect(() => {
-    if (!connected || returned.current || !verification?.id || shop.busy)
-      return;
-    const query = new URLSearchParams(location.search);
-    if (query.has("verificationSessionId") || query.has("status")) {
-      returned.current = true;
-      history.replaceState(null, "", location.pathname);
-      void shop.run({ action: "refreshKyc" });
-    }
-  }, [shop, verification]);
   if (!verification) return null;
   const { state, id } = verification;
   const kind = shop.data?.businessKind;
   const setup = shop.data?.walletSetup;
-  if (state === "new" && !activating)
-    return (
-      <Button disabled={shop.busy} onClick={() => setActivating(true)}>
-        Enable payments
-      </Button>
-    );
   const needsProfile = kind && !shop.data?.tinSuffix;
+  const ready = state === "approved" && setup === "ready";
   return (
-    <div className="min-w-0 space-y-2">
-      {needsProfile && (
-        <form
-          className="grid gap-3 max-w-sm"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void shop.run({
-              action: "startKyc",
-              previous: id,
-              profile: Object.fromEntries(new FormData(event.currentTarget)),
-            });
-          }}
-        >
-          <h3 className="font-semibold">Enable online payments</h3>
-          <p>Enter fictional details to test identity verification.</p>
-          <label>
-            Business address
-            <Input
-              name="address"
-              required
-              minLength={5}
-              maxLength={200}
-              placeholder="Street or landmark, town and region"
-              autoComplete="off"
-            />
-          </label>
-          <label>
-            {kind === "individual"
-              ? "Ghana Card PIN (TIN)"
-              : "Organisation TIN"}
-            <Input
-              key={kind}
-              name="tin"
-              required
-              autoComplete="off"
-              spellCheck={false}
-              autoCapitalize="characters"
-              maxLength={32}
-              pattern={
-                kind === "individual"
-                  ? "[A-Za-z]{3}(?: |-)?[0-9]{9}(?: |-)?[0-9]"
-                  : "(?=.*[0-9])[A-Za-z0-9]{8,20}"
-              }
-              title={
-                kind === "individual"
-                  ? "Three letters followed by ten digits"
-                  : "8 to 20 letters and digits, including at least one digit"
-              }
-              placeholder={
-                kind === "individual"
-                  ? "GHA-000000000-0"
-                  : "Enter the organisation’s TIN"
-              }
-            />
-          </label>
-
-          <Button disabled={shop.busy}>Continue to verification</Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={shop.busy}
-            onClick={() => setActivating(false)}
-          >
-            Cancel
-          </Button>
-        </form>
-      )}
-      {connected && state !== "approved" && (
-        <p className="text-sm text-muted-foreground">
-          Didit sandbox · Use test data only. Never upload personal documents or
-          selfies.
-        </p>
-      )}
-      {shop.data?.tinSuffix && (
-        <p className="text-sm text-muted-foreground">
-          TIN ending in {shop.data.tinSuffix} · Self-reported
-        </p>
-      )}
-      {!needsProfile && (
-        <p>
-          {state === "approved"
-            ? setup === "ready"
-              ? "Test payment accounts ready. Use test funds only."
-              : setup === "failed"
-                ? "Identity approved. Payment setup failed. Check status to retry."
-                : setup === "unconfigured"
-                  ? "Identity approved. Test payment service unavailable."
-                  : setup === "pending"
-                    ? "Identity approved. Check status to finish setup."
-                    : "Test identity approved"
-            : state === "pending"
-              ? "Verification pending. Manual sales remain available."
-              : state === "new"
-                ? "Verify your identity to set up online payments."
-                : state === "expired"
-                  ? "Verification expired. Verify again to receive payments."
-                  : "Verification declined. Try again to receive payments."}
-        </p>
-      )}
-      {!needsProfile && state !== "approved" && state !== "pending" && (
-        <Button
-          disabled={shop.busy}
-          onClick={() => shop.run({ action: "startKyc", previous: id })}
-        >
-          {state === "new" ? "Start verification" : "Retry verification"}
-        </Button>
-      )}
-      {connected && state === "pending" && (
-        <Button
-          disabled={shop.busy}
-          onClick={() => shop.run({ action: "startKyc", previous: id })}
-        >
-          Resume verification
-        </Button>
-      )}
-      {connected && (state === "approved" || state === "pending") && (
-        <Button
-          variant="outline"
-          disabled={shop.busy}
-          onClick={() => shop.run({ action: "refreshKyc" })}
-        >
-          Check status
-        </Button>
-      )}
-      {!connected && state === "pending" && (
-        <Button variant="outline" onClick={() => location.reload()}>
-          Refresh status
-        </Button>
-      )}
-      {!connected && id && (state === "pending" || state === "approved") && (
-        <details className="text-sm">
-          <summary className="cursor-pointer">Local reviewer simulator</summary>
-          <form
-            className="mt-2 grid gap-2"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const fields = Object.fromEntries(new FormData(e.currentTarget));
-              setBusy(true);
-              try {
-                const result = await fetch("/api/sandbox/review", {
-                  method: "POST",
-                  credentials: "omit",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    ...fields,
-                    sessionId: id,
-                    eventId: crypto.randomUUID(),
-                  }),
+    <div className="daily">
+      <SectionHeading
+        shop={shop}
+        title={state === "new" ? "Enable payments" : "Payment settings"}
+      />
+      <div className="payment-layout">
+        <section className="work-card work-verification space-y-4">
+          <h2 className="flex items-center gap-2">
+            <Shield size={22} /> Identity verification
+          </h2>
+          <div className="work-status" data-ready={state === "approved"}>
+            <strong>Verification status</strong>
+            <span>{state === "new" ? "Not started" : state}</span>
+          </div>
+          <ol className="work-progress-steps">
+            {["Business registered", "Business details", "Verify identity"].map(
+              (label, n) => (
+                <li
+                  key={label}
+                  data-done={
+                    n === 0 ||
+                    state === "approved" ||
+                    (n === 1 && !needsProfile)
+                  }
+                >
+                  {label}
+                </li>
+              ),
+            )}
+          </ol>
+          {state === "pending" && (
+            <p role="status">
+              Your verification is in review. You can keep creating invoices
+              while you wait.
+            </p>
+          )}
+          {needsProfile && (
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void shop.run({
+                  action: "startKyc",
+                  previous: id,
+                  profile: Object.fromEntries(
+                    new FormData(event.currentTarget),
+                  ),
                 });
-                if (!result.ok) throw Error();
-                location.reload();
-              } catch {
-                setError(
-                  "Check the separate reviewer code and refresh the verification status.",
-                );
-                setBusy(false);
-              }
-            }}
-          >
-            <label>
-              Reviewer code
-              <Input name="code" type="password" required autoComplete="off" />
-            </label>
-            <label>
-              Simulated decision
-              <select name="decision" className={selectStyle}>
-                {state === "pending" && (
-                  <option value="approved">Approve</option>
-                )}
-                <option value="declined">Decline</option>
-                <option value="expired">Expire</option>
-              </select>
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <Button disabled={busy}>Submit test decision</Button>
-          </form>
-        </details>
-      )}
+              }}
+            >
+              <h3 className="font-semibold">Enable online payments</h3>
+              <p>Enter fictional details to test identity verification.</p>
+              <label>
+                Business address
+                <Input
+                  name="address"
+                  required
+                  minLength={5}
+                  maxLength={200}
+                  placeholder="Street or landmark, town and region"
+                  autoComplete="off"
+                />
+              </label>
+              <label>
+                {kind === "individual"
+                  ? "Ghana Card PIN (TIN)"
+                  : "Organisation TIN"}
+                <Input
+                  key={kind}
+                  name="tin"
+                  required
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="characters"
+                  maxLength={32}
+                  pattern={
+                    kind === "individual"
+                      ? "[A-Za-z]{3}(?: |-)?[0-9]{9}(?: |-)?[0-9]"
+                      : "(?=.*[0-9])[A-Za-z0-9]{8,20}"
+                  }
+                  title={
+                    kind === "individual"
+                      ? "Three letters followed by ten digits"
+                      : "8 to 20 letters and digits, including at least one digit"
+                  }
+                  placeholder={
+                    kind === "individual"
+                      ? "GHA-000000000-0"
+                      : "Enter the organisation’s TIN"
+                  }
+                />
+              </label>
+
+              <Button disabled={shop.busy}>Continue to verification</Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={shop.busy}
+                onClick={() => {
+                  location.hash = "overview";
+                }}
+              >
+                Cancel
+              </Button>
+            </form>
+          )}
+          {connected && state !== "approved" && (
+            <p className="text-sm text-muted-foreground">
+              Didit sandbox · Use test data only. Never upload personal
+              documents or selfies.
+            </p>
+          )}
+          {shop.data?.tinSuffix && (
+            <p className="text-sm text-muted-foreground">
+              TIN ending in {shop.data.tinSuffix} · Self-reported
+            </p>
+          )}
+          {!needsProfile && (
+            <p>
+              {state === "approved"
+                ? setup === "ready"
+                  ? "Test payment accounts ready. Use test funds only."
+                  : setup === "failed"
+                    ? "Identity approved. Payment setup failed. Check status to retry."
+                    : setup === "unconfigured"
+                      ? "Identity approved. Test payment service unavailable."
+                      : setup === "pending"
+                        ? "Identity approved. Check status to finish setup."
+                        : "Test identity approved"
+                : state === "pending"
+                  ? "Verification pending. Manual sales remain available."
+                  : state === "new"
+                    ? "Verify your identity to set up online payments."
+                    : state === "expired"
+                      ? "Verification expired. Verify again to receive payments."
+                      : "Verification declined. Try again to receive payments."}
+            </p>
+          )}
+          {!needsProfile && state !== "approved" && state !== "pending" && (
+            <Button
+              disabled={shop.busy}
+              onClick={() => shop.run({ action: "startKyc", previous: id })}
+            >
+              {state === "new" ? "Start verification" : "Retry verification"}
+            </Button>
+          )}
+          {connected && state === "pending" && (
+            <Button
+              disabled={shop.busy}
+              onClick={() => shop.run({ action: "startKyc", previous: id })}
+            >
+              Resume verification
+            </Button>
+          )}
+          {connected && (state === "approved" || state === "pending") && (
+            <Button
+              variant="outline"
+              disabled={shop.busy}
+              onClick={() => shop.run({ action: "refreshKyc" })}
+            >
+              Check status
+            </Button>
+          )}
+          {!connected && state === "pending" && (
+            <Button variant="outline" onClick={() => location.reload()}>
+              Refresh status
+            </Button>
+          )}
+          {!connected &&
+            id &&
+            (state === "pending" || state === "approved") && (
+              <details className="text-sm">
+                <summary className="cursor-pointer">
+                  Local reviewer simulator
+                </summary>
+                <form
+                  className="mt-2 grid gap-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const fields = Object.fromEntries(
+                      new FormData(e.currentTarget),
+                    );
+                    setBusy(true);
+                    try {
+                      const result = await fetch("/api/sandbox/review", {
+                        method: "POST",
+                        credentials: "omit",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          ...fields,
+                          sessionId: id,
+                          eventId: crypto.randomUUID(),
+                        }),
+                      });
+                      if (!result.ok) throw Error();
+                      location.reload();
+                    } catch {
+                      setError(
+                        "Check the separate reviewer code and refresh the verification status.",
+                      );
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <label>
+                    Reviewer code
+                    <Input
+                      name="code"
+                      type="password"
+                      required
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label>
+                    Simulated decision
+                    <select name="decision" className={selectStyle}>
+                      {state === "pending" && (
+                        <option value="approved">Approve</option>
+                      )}
+                      <option value="declined">Decline</option>
+                      <option value="expired">Expire</option>
+                    </select>
+                  </label>
+                  {error && <p role="alert">{error}</p>}
+                  <Button disabled={busy}>Submit test decision</Button>
+                </form>
+              </details>
+            )}
+          {shop.error && <p role="alert">{shop.error}</p>}
+        </section>
+        <section className="work-card payment-summary space-y-4">
+          <h2 className="flex items-center gap-2">
+            <CreditCard size={22} /> Payment access
+          </h2>
+          <div className="work-status" data-ready={ready}>
+            <strong>Online payments</strong>
+            <span>
+              {ready
+                ? "Enabled"
+                : state === "approved"
+                  ? "Setup incomplete"
+                  : "Locked"}
+            </span>
+          </div>
+          <p>
+            {ready
+              ? "Use test funds only."
+              : "You can create invoices and record manual sales while online payments are locked."}
+          </p>
+        </section>
+      </div>
+      <SettlementHistory shop={shop} />
     </div>
   );
 }
@@ -626,6 +799,7 @@ function ProviderLogin() {
   }, [remaining]);
   const [notice, setNotice] = useState("");
   const [email, setEmail] = useState("");
+  const [linkWallet, setLinkWallet] = useState(false);
   const [register, setRegister] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -637,6 +811,7 @@ function ProviderLogin() {
   if (register)
     return (
       <LocalRegistration
+        linkWallet={linkWallet}
         email={register}
         back={() =>
           void authPost("logout")
@@ -646,7 +821,14 @@ function ProviderLogin() {
       />
     );
   return (
-    <main className="mx-auto max-w-sm space-y-5 p-6 pt-24">
+    <main className="work-card space-y-5" data-code={!!email}>
+      <div
+        className="journey"
+        aria-label={email ? "Step 2 of 2" : "Step 1 of 2"}
+      >
+        <span data-active>1 · Email</span>
+        <span data-active={!!email}>2 · Confirmation</span>
+      </div>
       <h1 className="text-2xl font-semibold">
         {email ? "Enter your code" : "Sign in or register"}
       </h1>
@@ -661,6 +843,33 @@ function ProviderLogin() {
               "."
             : "Use a fictional email. Codes go to the local test inbox."}
       </p>
+      {!email && hosted && (
+        <>
+          <div className="journey switcher">
+            <Button
+              variant={linkWallet ? "ghost" : "outline"}
+              aria-pressed={!linkWallet}
+              onClick={() => setLinkWallet(false)}
+            >
+              Email
+            </Button>
+            <Button
+              variant={linkWallet ? "outline" : "ghost"}
+              aria-pressed={linkWallet}
+              onClick={() => setLinkWallet(true)}
+            >
+              <Wallet />
+              WalletConnect
+            </Button>
+          </div>
+          {linkWallet && (
+            <p className="work-note">
+              Verify your email first. If you have an older business, connect
+              its wallet once to link it to this email.
+            </p>
+          )}
+        </>
+      )}
       <form
         className="grid gap-4"
         onSubmit={async (event) => {
@@ -697,6 +906,7 @@ function ProviderLogin() {
             Verification code
             <Input
               key="otp"
+              autoFocus
               name="otp"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -710,6 +920,7 @@ function ProviderLogin() {
             Email
             <Input
               key="email"
+              placeholder="you@business.com"
               name="email"
               type="email"
               autoComplete="email"
@@ -720,7 +931,9 @@ function ProviderLogin() {
         )}
         {error && <p role="alert">{error}</p>}
         {!error && notice && <p role="status">{notice}</p>}
-        <Button disabled={busy}>{email ? "Verify code" : "Send code"}</Button>
+        <Button disabled={busy}>
+          {busy ? "Please wait…" : email ? "Verify code" : "Send code"}
+        </Button>
         {email && (
           <Button
             variant="outline"
@@ -757,7 +970,7 @@ function ProviderLogin() {
               setError("");
             }}
           >
-            Start over
+            Change email
           </Button>
         )}
       </form>
@@ -766,7 +979,12 @@ function ProviderLogin() {
 }
 
 export function LocalLogin() {
-  return connected ? <ProviderLogin /> : <CodeLogin />;
+  return (
+    <div className="work work-access">
+      <BrandLine label="Merchant access" />
+      {connected ? <ProviderLogin /> : <CodeLogin />}
+    </div>
+  );
 }
 function CodeLogin() {
   const [signup, setSignup] = useState(false);
@@ -774,7 +992,7 @@ function CodeLogin() {
   const [busy, setBusy] = useState(false);
   if (signup) return <LocalRegistration back={() => setSignup(false)} />;
   return (
-    <main className="mx-auto max-w-sm p-6 pt-24">
+    <main className="work-card">
       <h1 className="text-2xl font-semibold">Test shop sign-in</h1>
       <p className="my-3 text-sm text-muted-foreground">
         Use the code from registration or a seeded account’s local test code.
@@ -847,11 +1065,49 @@ function Fields({ products }: { products: Product[] }) {
   );
 }
 const selectStyle = "block w-full min-w-0 rounded-md border bg-background p-2";
-export function LocalTools({ shop }: { shop: Shop }) {
-  const [adjust, setAdjust] = useState(false);
-  const products = shop.data?.products ?? [];
+export function ShopSignOut({ shop }: { shop: Shop }) {
   return (
-    <section className="space-y-3 rounded-xl border p-4 text-sm">
+    <Button
+      variant="outline"
+      onClick={async () => {
+        const res = await fetch("/api/sandbox/logout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        }).catch(() => null);
+        if (res?.ok) sessionChanged();
+        else shop.setError("Sign out failed. Please retry.");
+      }}
+    >
+      <LogOut /> Sign out
+    </Button>
+  );
+}
+
+export function LocalTools({
+  section,
+  shop,
+  closeMenu,
+}: {
+  shop: Shop;
+  section: string;
+  closeMenu: () => void;
+}) {
+  const verification = shop.data?.verification;
+  const returned = useRef(false);
+  useEffect(() => {
+    if (!connected || returned.current || !verification?.id || shop.busy)
+      return;
+    const query = new URLSearchParams(location.search);
+    if (query.has("verificationSessionId") || query.has("status")) {
+      returned.current = true;
+      history.replaceState(history.state, "", location.pathname);
+      location.replace("#payments");
+      void shop.run({ action: "refreshKyc" });
+    }
+  }, [shop, verification]);
+  return (
+    <section className="work-tools" aria-label="Business tools">
       {connected && shop.data && shop.data.businesses.length > 1 && (
         <label>
           Business
@@ -873,231 +1129,107 @@ export function LocalTools({ shop }: { shop: Shop }) {
           </select>
         </label>
       )}
-      <p className="font-semibold">
-        Test shop · {shop.data?.role} · Test payments only
-      </p>
-      <div className="flex flex-wrap gap-3 items-center">
-        <Button
-          variant="outline"
-          onClick={async () => {
-            const res = await fetch("/api/sandbox/logout", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: "{}",
-            }).catch(() => null);
-            if (res?.ok) sessionChanged();
-            else shop.setError("Sign out failed. Please retry.");
-          }}
+      <nav className="work-actions" aria-label="Merchant navigation">
+        <a
+          href="#overview"
+          aria-current={section === "overview" ? "page" : undefined}
+          onClick={closeMenu}
         >
-          Sign out
-        </Button>
-        {shop.can("sales.create") && <LocalVerification shop={shop} />}
-        {connected && shop.can("staff.manage") && (
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button variant="outline">Team</Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogTitle>Manage staff</DialogTitle>
-              <DialogDescription>
-                Team members get access when they sign in with this email within
-                48 hours. Changing a role ends their active session.
-              </DialogDescription>
-              <form
-                className="grid gap-3"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  if (
-                    await shop.run({
-                      action: "staff",
-                      ...Object.fromEntries(new FormData(form)),
-                    })
-                  )
-                    form.reset();
-                }}
-              >
-                <label>
-                  Staff email
-                  <Input name="email" required type="email" />
-                </label>
-                <label>
-                  Role
-                  <select name="role" className={selectStyle}>
-                    <option value="cashier">Cashier</option>
-                    <option value="inventory">Inventory</option>
-                    <option value="manager">Manager</option>
-                    <option value="viewer">Reports only</option>
-                  </select>
-                </label>
-                <Button disabled={shop.busy}>Save access</Button>
-              </form>
-              {shop.data?.team.map((member) => (
-                <div
-                  className="flex justify-between items-center gap-2"
-                  key={member.email}
-                >
-                  <span className="break-all">
-                    {member.email} · {member.role}
-                    {member.pending ? " · Pending" : ""}
-                  </span>
-                  <Button
-                    variant="outline"
-                    disabled={shop.busy}
-                    onClick={() =>
-                      void shop.run({
-                        action: "staff",
-                        role: "remove",
-                        email: member.email,
-                      })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ))}
-              {shop.error && <p role="alert">{shop.error}</p>}
-            </DialogContent>
-          </Dialog>
+          <LayoutDashboard />
+          Overview
+        </a>
+        <a
+          href="#notifications"
+          aria-current={section === "notifications" ? "page" : undefined}
+          onClick={closeMenu}
+        >
+          <Mail />
+          Notifications
+        </a>
+        {shop.can("sales.read") && (
+          <a
+            href="#invoices"
+            aria-current={section === "invoices" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <ReceiptText />
+            Invoices
+          </a>
         )}
-        {shop.can("stock.manage") && (
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  shop.setError("");
-                  setAdjust(!!products.length);
-                }}
-              >
-                Manage stock
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogTitle>Manage stock</DialogTitle>
-              <DialogDescription>Test inventory · GHS</DialogDescription>
-              <div className="flex gap-2">
-                {["New product", "Adjust stock"].map((label, i) => (
-                  <Button
-                    key={label}
-                    disabled={!!i && !products.length}
-                    variant={adjust === !!i ? "default" : "outline"}
-                    onClick={() => setAdjust(!!i)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-              <form
-                key={String(adjust)}
-                className="space-y-3"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const fields = new FormData(form);
-                  const field = (name: string) =>
-                    String(fields.get(name)).trim();
-                  const sku = field("sku");
-                  const saved = await shop.run(
-                    adjust
-                      ? {
-                          action: "adjust",
-                          sku,
-                          delta: field("delta"),
-                          reason: field("reason"),
-                        }
-                      : {
-                          action: "product",
-                          sku,
-                          name: field("name"),
-                          priceMinor: minor(field("price")),
-                          costMinor: minor(field("cost")),
-                        },
-                  );
-                  if (saved) {
-                    form.reset();
-                    setAdjust(true);
-                  }
-                }}
-              >
-                {adjust ? (
-                  <>
-                    <label>
-                      Product
-                      <select name="sku" required className={selectStyle}>
-                        <Fields products={products} />
-                      </select>
-                    </label>
-                    <label>
-                      Quantity change
-                      <Input
-                        name="delta"
-                        required
-                        type="number"
-                        step="0.000001"
-                      />
-                    </label>
-                    <label>
-                      Reason
-                      <Input name="reason" required defaultValue="Restock" />
-                    </label>
-                  </>
-                ) : (
-                  <>
-                    <label>
-                      Product name
-                      <Input name="name" required />
-                    </label>
-                    <label>
-                      SKU
-                      <Input name="sku" required />
-                    </label>
-                    <label>
-                      Unit price (GHS)
-                      <Input
-                        name="price"
-                        inputMode="decimal"
-                        required
-                        pattern="[0-9]+([.][0-9]{1,2})?"
-                      />
-                    </label>
-                    <label>
-                      Unit cost (GHS)
-                      <Input
-                        name="cost"
-                        inputMode="decimal"
-                        required
-                        defaultValue="0"
-                        pattern="[0-9]+([.][0-9]{1,2})?"
-                      />
-                    </label>
-                  </>
-                )}
-                <Button disabled={shop.busy}>
-                  {adjust ? "Save adjustment" : "Save product"}
-                </Button>
-              </form>
-              {shop.error && <p role="alert">{shop.error}</p>}
-            </DialogContent>
-          </Dialog>
+        {shop.can("reports.read") && shop.can("sales.read") && (
+          <a
+            href="#analytics"
+            aria-current={section === "analytics" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <BarChart3 />
+            Analytics
+          </a>
         )}
         {(shop.can("reports.read") || shop.can("shifts.close")) && (
-          <Link
-            prefetch={false}
-            className="underline"
-            href={"/sales?context=" + shop.data?.session}
+          <a
+            href="#daily-sales"
+            aria-current={section === "daily" ? "page" : undefined}
+            onClick={closeMenu}
           >
-            Daily sales
-          </Link>
+            <CalendarDays size={16} /> Daily sales
+          </a>
         )}
-      </div>
-      {shop.error && <p role="alert">{shop.error}</p>}
+        {connected && shop.can("staff.manage") && (
+          <a
+            href="#team"
+            aria-current={section === "team" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <Users />
+            Team
+          </a>
+        )}
+        {shop.can("stock.read") && (
+          <a
+            href="#stock"
+            aria-current={section === "stock" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <Package />
+            {shop.can("stock.manage") ? "Manage stock" : "Inventory"}
+          </a>
+        )}
+        {shop.can("sales.create") && verification && (
+          <a
+            href="#payments"
+            aria-current={section === "payments" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <CreditCard />
+            {verification.state === "new"
+              ? "Enable payments"
+              : "Payment settings"}
+          </a>
+        )}
+        {shop.data?.role === "owner" && (
+          <a
+            href="#business"
+            aria-current={section === "business" ? "page" : undefined}
+            onClick={closeMenu}
+          >
+            <Settings />
+            Business settings
+          </a>
+        )}
+      </nav>
     </section>
   );
 }
 
-export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
-  const [method, setMethod] = useState("cash");
+export function LocalInvoice({
+  shop,
+  done,
+}: {
+  shop: Shop;
+  done: (i?: Invoice) => void;
+}) {
+  const [method, setMethod] = useState(shop.data?.preferredMethod || "cash");
   const cryptoPayment = method === "base" || method === "stellar";
   const products = shop.data?.products ?? [];
   const [lines, setLines] = useState(() =>
@@ -1125,25 +1257,63 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
                 method === "stellar" ? 7 : method === "base" ? 6 : 2,
               );
         if (
-          await shop.run({
-            action: "invoice",
-            title: fields.get("title"),
-            method: cryptoPayment ? "crypto" : method,
-            ...(cryptoPayment ? { network: method } : {}),
-            amountMinor,
-            items: cryptoPayment ? [] : lines,
-          })
+          await shop.run(
+            {
+              action: "invoice",
+              ...(fields.get("dueDate")
+                ? { dueDate: fields.get("dueDate") }
+                : {}),
+              title: fields.get("title"),
+              method: cryptoPayment ? "crypto" : method,
+              ...(cryptoPayment ? { network: method } : {}),
+              amountMinor,
+              items: cryptoPayment ? [] : lines,
+            },
+            (result) =>
+              done(
+                result.invoices.find((i) => i.id === result.createdInvoiceId),
+              ),
+          )
         )
-          done();
+          return;
       }}
     >
       <label>
+        Payment method
+        <select
+          value={method}
+          onChange={(e) => setMethod(e.target.value)}
+          name="method"
+          className={selectStyle}
+        >
+          <option value="cash">Cash</option>
+          <option value="manual_mobile_money">Manual MoMo</option>
+          <option value="mobile_money">Mobile money · online</option>
+          <option value="card">Card · online</option>
+          <option value="stellar">USDC · receive on Stellar testnet</option>
+          <option value="base">USDC · receive on Base Sepolia</option>
+        </select>
+      </label>
+      <label>
         Invoice title
-        <Input name="title" required />
+        <Input
+          name="title"
+          maxLength={160}
+          placeholder="e.g. Catering for 12 guests"
+          required
+        />
+      </label>
+      <label>
+        Due date (optional)
+        <Input
+          type="date"
+          name="dueDate"
+          min={new Date().toISOString().slice(0, 10)}
+        />
       </label>
       {!cryptoPayment &&
         lines.map((line, index) => (
-          <div className="grid gap-2" key={index}>
+          <div className="grid gap-2 work-inset" key={line.sku}>
             <label>
               Product {index + 1}
               <select
@@ -1217,6 +1387,7 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
           Amount ({cryptoPayment ? "USDC" : "GHS"})
           <Input
             name="amount"
+            placeholder="0.00"
             inputMode="decimal"
             required
             pattern={
@@ -1227,24 +1398,926 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
           />
         </label>
       )}
-      <label>
-        Payment method
-        <select
-          value={method}
-          onChange={(e) => setMethod(e.target.value)}
-          name="method"
-          className={selectStyle}
-        >
-          <option value="cash">Cash</option>
-          <option value="manual_mobile_money">Manual MoMo</option>
-          <option value="mobile_money">Mobile money · online</option>
-          <option value="card">Card · online</option>
-          <option value="stellar">USDC · receive on Stellar testnet</option>
-          <option value="base">USDC · receive on Base Sepolia</option>
-        </select>
-      </label>
       {shop.error && <p role="alert">{shop.error}</p>}
-      <Button disabled={shop.busy}>Save invoice</Button>
+      <p className="work-note work-inset">
+        {method === "cash" || method === "manual_mobile_money"
+          ? "Save the invoice first. Record the payment in your dashboard once you receive it."
+          : shop.data?.approved
+            ? "Share the invoice link with your customer after saving."
+            : "You can save this invoice now. Verify your identity to accept online payments."}
+      </p>
+      <Button disabled={shop.busy}>
+        {shop.busy ? "Saving…" : "Save invoice"}
+      </Button>
     </form>
+  );
+}
+
+function SectionHeading({ shop, title }: { shop: Shop; title: string }) {
+  return (
+    <div className="work-identity">
+      <div>
+        <p>{shop.data?.name}</p>
+        <h1>{title}</h1>
+      </div>
+    </div>
+  );
+}
+
+export function managementSection(shop: Shop, section: string) {
+  if (
+    section === "#analytics" &&
+    shop.can("sales.read") &&
+    shop.can("reports.read")
+  )
+    return "analytics";
+  if (section === "#notifications" && shop.data) return "notifications";
+  if (section === "#business" && shop.data?.role === "owner") return "business";
+  if (section === "#stock" && shop.can("stock.read")) return "stock";
+  if (
+    section === "#payments" &&
+    shop.can("sales.create") &&
+    shop.data?.verification
+  )
+    return "payments";
+  if (section === "#team" && connected && shop.can("staff.manage"))
+    return "team";
+}
+
+export function Management({
+  openInvoice,
+  shop,
+  section,
+}: {
+  shop: Shop;
+  openInvoice: (i: Invoice) => void;
+  section:
+    | "notifications"
+    | "team"
+    | "stock"
+    | "payments"
+    | "business"
+    | "analytics";
+}) {
+  if (section === "notifications")
+    return <Notifications shop={shop} openInvoice={openInvoice} />;
+  if (section === "analytics" && shop.data)
+    return <Analytics invoices={shop.data.invoices} name={shop.data.name} />;
+  if (section === "business") return <BusinessSettings shop={shop} />;
+  if (section === "payments") return <LocalVerification shop={shop} />;
+  if (section === "team") return <Team shop={shop} />;
+  return <Stock shop={shop} />;
+}
+
+function Team({ shop }: { shop: Shop }) {
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [remove, setRemove] = useState("");
+  const [role, setRole] = useState("cashier");
+  const members = (shop.data?.team ?? []).filter(
+    (m) =>
+      (filter === "All" || m.pending === (filter === "Pending")) &&
+      m.email.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const [editing, setEditing] = useState<{
+    email: string;
+    role: string;
+  } | null>(null);
+  return (
+    <div className="daily">
+      <div className="daily-heading">
+        <SectionHeading shop={shop} title="Team" />
+        <Button
+          onClick={() => {
+            shop.setError("");
+            setRole("cashier");
+            setEditing({ email: "", role: "cashier" });
+          }}
+        >
+          <Plus />
+          Invite member
+        </Button>
+      </div>
+      <section className="work-card">
+        <h2>Team members</h2>
+        <div className="work-filters-row">
+          <Input
+            type="search"
+            aria-label="Search team"
+            placeholder="Search by email"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select
+            className={selectStyle}
+            aria-label="Membership"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
+            {["All", "Active", "Pending"].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </div>
+        {!!shop.data?.team.length && !members.length && (
+          <p className="daily-empty">No matching members.</p>
+        )}
+        {!shop.data?.team.length && (
+          <p className="daily-empty">No additional team members yet.</p>
+        )}
+        {members.map((member) => (
+          <div className="management-row" key={member.email}>
+            <span className="break-all">
+              {member.email} · {member.role}
+              {member.pending ? " · Pending" : " · Active"}
+              {member.pending && member.expires && (
+                <small>
+                  Expires{" "}
+                  {new Date(member.expires).toLocaleString("en-GH", {
+                    timeZone: "Africa/Accra",
+                  })}{" "}
+                  GMT
+                </small>
+              )}
+            </span>
+            <div className="daily-controls">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  shop.setError("");
+                  setRole(member.role);
+                  setEditing(member);
+                }}
+              >
+                Edit access
+              </Button>
+              <Button
+                variant="outline"
+                disabled={shop.busy}
+                onClick={() => {
+                  shop.setError("");
+                  setRemove(member.email);
+                }}
+              >
+                {member.pending ? "Cancel invite" : "Remove"}
+              </Button>
+            </div>
+          </div>
+        ))}
+        {shop.error && <p role="alert">{shop.error}</p>}
+      </section>
+      <Panel
+        open={!!remove}
+        onOpenChange={(v) => {
+          if (!v) setRemove("");
+        }}
+        title="Remove access?"
+        hint="This cancels pending invitations and ends access to this business."
+      >
+        <p className="break-all">{remove}</p>
+        {shop.error && <p role="alert">{shop.error}</p>}
+        <Button
+          disabled={shop.busy}
+          onClick={async () => {
+            if (
+              await shop.run({ action: "staff", role: "remove", email: remove })
+            )
+              setRemove("");
+          }}
+        >
+          Confirm removal
+        </Button>
+      </Panel>
+      <Panel
+        open={!!editing}
+        onOpenChange={(v) => {
+          if (!v) setEditing(null);
+        }}
+        title={editing?.email ? "Edit access" : "Invite member"}
+        hint="Team members must sign in with this email within 48 hours. Changing a role ends their active session."
+      >
+        <form
+          className="grid gap-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            if (
+              await shop.run({
+                action: "staff",
+                ...Object.fromEntries(new FormData(form)),
+              })
+            ) {
+              form.reset();
+              setEditing(null);
+            }
+          }}
+        >
+          <label>
+            Staff email
+            <Input
+              name="email"
+              defaultValue={editing?.email}
+              readOnly={!!editing?.email}
+              required
+              type="email"
+            />
+          </label>
+          <label>
+            Role
+            <select
+              name="role"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className={selectStyle}
+            >
+              <option value="cashier">Cashier</option>
+              <option value="inventory">Inventory</option>
+              <option value="manager">Manager</option>
+              <option value="viewer">Reports only</option>
+            </select>
+          </label>
+          <p className="work-inset" role="status">
+            {
+              {
+                cashier:
+                  "Create invoices, record sales, check stock and close the day.",
+                inventory:
+                  "View products, update prices and adjust quantities.",
+                manager:
+                  "Manage sales and stock, close the day and view reports.",
+                viewer: "Read daily reports only.",
+              }[role]
+            }
+          </p>
+          {!editing?.email && (
+            <p className="work-note">
+              Share the sign-in page with your teammate. They have 48 hours to
+              use this email. No invitation email is sent.
+            </p>
+          )}
+          <Button disabled={shop.busy}>Save access</Button>
+        </form>
+
+        {shop.error && <p role="alert">{shop.error}</p>}
+      </Panel>
+    </div>
+  );
+}
+
+function Stock({ shop }: { shop: Shop }) {
+  const products = shop.data?.products ?? [];
+  const manage = shop.can("stock.manage");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [details, setDetails] = useState<Product>();
+  const [level, setLevel] = useState("All");
+  const [delta, setDelta] = useState("");
+  const selected = products.find((p) => p.sku === editing);
+  const adjust = !!editing;
+  function state(p: Product) {
+    return !Number(p.quantity)
+      ? "Out of stock"
+      : Number(p.quantity) <= Number(p.minimum || 0)
+        ? "Low stock"
+        : "In stock";
+  }
+  const filtered = products.filter(
+    (p) =>
+      (level === "All" || state(p) === level) &&
+      (p.name + " " + p.sku).toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  function edit(sku: string) {
+    shop.setError("");
+    setDelta("");
+    setEditing(sku);
+  }
+  return (
+    <div className="daily">
+      <div className="daily-heading">
+        <SectionHeading
+          shop={shop}
+          title={manage ? "Manage stock" : "Inventory"}
+        />
+        {manage && (
+          <Button onClick={() => edit("")}>
+            <Plus />
+            New product
+          </Button>
+        )}
+      </div>
+      <section>
+        <div className="daily-strip">
+          <strong>
+            {products.length} {products.length === 1 ? "product" : "products"} ·{" "}
+            {products
+              .reduce((n, p) => n + Number(p.quantity ?? 0), 0)
+              .toLocaleString("en-GH", { maximumFractionDigits: 6 })}{" "}
+            units
+          </strong>
+          <label className="stock-search">
+            <Search size={18} />
+            <Input
+              type="search"
+              placeholder="Search products or SKU"
+              aria-label="Search products or SKU"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="work-card daily-transactions">
+          <h2>Products</h2>
+          <div className="work-filters-row">
+            {["All", "Low stock", "Out of stock", "In stock"].map((v) => (
+              <Button
+                key={v}
+                variant={level === v ? "default" : "outline"}
+                aria-pressed={level === v}
+                onClick={() => setLevel(v)}
+              >
+                {v} ·{" "}
+                {products.filter((p) => v === "All" || state(p) === v).length}
+              </Button>
+            ))}
+          </div>
+          {!filtered.length && (
+            <p className="daily-empty">
+              {query || level !== "All"
+                ? "No matching products."
+                : "No products in stock yet."}
+            </p>
+          )}
+          {filtered.map((p) => (
+            <div key={p.id} className="management-row">
+              <div className="product-name">
+                <span>
+                  <Package size={22} />
+                </span>
+                <div>
+                  <strong>{p.name}</strong>
+                  <small>SKU · {p.sku}</small>
+                </div>
+              </div>
+              <div>
+                <small>Unit price</small>GH₵
+                {Number(p.price).toLocaleString("en-GH", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </div>
+              <div>
+                <small
+                  className={state(p) === "In stock" ? "" : "work-warning"}
+                >
+                  {state(p)}
+                </small>
+                {p.quantity ?? 0}
+              </div>
+              {manage && (
+                <div className="daily-controls">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      shop.setError("");
+                      setDetails(p);
+                    }}
+                  >
+                    Edit product
+                  </Button>
+                  <Button variant="outline" onClick={() => edit(p.sku)}>
+                    <SlidersHorizontal />
+                    Adjust stock
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+      {manage && (
+        <Panel
+          open={!!details}
+          onOpenChange={(v) => {
+            if (!v) setDetails(undefined);
+          }}
+          title="Edit product"
+          hint="Price changes apply to future invoices. Set the quantity at which stock runs low."
+        >
+          {details && (
+            <form
+              key={details.id}
+              className="grid gap-4"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                if (
+                  await shop.run({
+                    action: "editProduct",
+                    sku: details.sku,
+                    name: form.get("name"),
+                    priceMinor: minor(String(form.get("price"))),
+                    minimum: form.get("minimum"),
+                  })
+                )
+                  setDetails(undefined);
+              }}
+            >
+              <label>
+                Product name
+                <Input
+                  required
+                  maxLength={160}
+                  name="name"
+                  defaultValue={details.name}
+                />
+              </label>
+              <label>
+                Unit price (GHS)
+                <Input
+                  required
+                  name="price"
+                  inputMode="decimal"
+                  pattern="[0-9]+([.][0-9]{1,2})?"
+                  defaultValue={details.price}
+                />
+              </label>
+              <label>
+                Low stock at
+                <Input
+                  required
+                  name="minimum"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,12}"
+                  defaultValue={details.minimum ?? 0}
+                />
+              </label>
+              {shop.error && <p role="alert">{shop.error}</p>}
+              <Button disabled={shop.busy}>Save product</Button>
+            </form>
+          )}
+        </Panel>
+      )}
+      {manage && (
+        <Panel
+          open={editing !== null}
+          onOpenChange={(v) => {
+            if (!v) setEditing(null);
+          }}
+          title={adjust ? "Adjust stock" : "New product"}
+          hint={
+            adjust
+              ? "Use a positive quantity to add units or a negative quantity to remove them."
+              : "Enter the price and cost in Ghana cedis."
+          }
+        >
+          <form
+            key={String(adjust)}
+            className="space-y-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const fields = new FormData(form);
+              const field = (name: string) => String(fields.get(name)).trim();
+              const sku = field("sku");
+              const saved = await shop.run(
+                adjust
+                  ? {
+                      action: "adjust",
+                      sku,
+                      delta: field("delta"),
+                      reason: field("reason"),
+                    }
+                  : {
+                      action: "product",
+                      sku,
+                      name: field("name"),
+                      priceMinor: minor(field("price")),
+                      costMinor: minor(field("cost")),
+                    },
+              );
+              if (saved) {
+                form.reset();
+                setEditing(null);
+              }
+            }}
+          >
+            {adjust ? (
+              <>
+                <label>
+                  Product
+                  <select
+                    name="sku"
+                    value={editing ?? ""}
+                    onChange={(e) => edit(e.target.value)}
+                    required
+                    className={selectStyle}
+                  >
+                    <Fields products={products} />
+                  </select>
+                </label>
+                <label>
+                  Quantity change
+                  <Input
+                    name="delta"
+                    required
+                    type="number"
+                    step="0.000001"
+                    min={-Number(selected?.quantity ?? 0)}
+                    value={delta}
+                    onChange={(e) => setDelta(e.target.value)}
+                  />
+                </label>
+                <p className="work-inset" role="status">
+                  Current stock · {selected?.quantity ?? 0}
+                  <br />
+                  After adjustment ·{" "}
+                  {Number(
+                    (Number(selected?.quantity ?? 0) + Number(delta)).toFixed(
+                      6,
+                    ),
+                  )}
+                </p>
+                <label>
+                  Reason
+                  <Input name="reason" required defaultValue="Restock" />
+                </label>
+              </>
+            ) : (
+              <>
+                <label>
+                  Product name
+                  <Input name="name" required />
+                </label>
+                <label>
+                  SKU
+                  <Input name="sku" required />
+                </label>
+                <label>
+                  Unit price (GHS)
+                  <Input
+                    name="price"
+                    inputMode="decimal"
+                    required
+                    pattern="[0-9]+([.][0-9]{1,2})?"
+                  />
+                </label>
+                <label>
+                  Unit cost (GHS)
+                  <Input
+                    name="cost"
+                    inputMode="decimal"
+                    required
+                    defaultValue="0"
+                    pattern="[0-9]+([.][0-9]{1,2})?"
+                  />
+                </label>
+              </>
+            )}
+            <Button disabled={shop.busy}>
+              {adjust ? "Save adjustment" : "Save product"}
+            </Button>
+          </form>
+          {shop.error && <p role="alert">{shop.error}</p>}
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+const methods = [
+  ["cash", "Cash"],
+  ["manual_mobile_money", "Manual MoMo"],
+  ["mobile_money", "Online MoMo"],
+  ["card", "Card"],
+  ["base", "USDC · Base"],
+  ["stellar", "USDC · Stellar"],
+];
+function BusinessSettings({ shop }: { shop: Shop }) {
+  const data = shop.data!;
+  const [accent, setAccent] = useState(data.preferences?.accent || "blue");
+  const [note, setNote] = useState(data.preferences?.note || "");
+  const [status, setStatus] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="daily">
+      <SectionHeading shop={shop} title="Business settings" />
+      <div className="payment-layout">
+        <form
+          className="work-card space-y-4"
+          onChange={() => setStatus("")}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setStatus("");
+            const fields = Object.fromEntries(new FormData(e.currentTarget));
+            if (
+              await shop.run({ action: "preferences", ...fields, accent, note })
+            )
+              setStatus("Changes saved.");
+          }}
+        >
+          <h2>Business profile</h2>
+          <div className="work-status">
+            <strong>{data.name}</strong>
+            <span>
+              {data.businessKind === "registered"
+                ? "Registered business"
+                : "Individual"}
+            </span>
+          </div>
+          <label>
+            Business category
+            <Input
+              name="category"
+              required
+              maxLength={60}
+              defaultValue={data.preferences?.category || ""}
+            />
+          </label>
+          <label>
+            Default invoice method
+            <select name="method" defaultValue={data.preferredMethod || "cash"}>
+              {methods.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="sub">You can change the method on each invoice.</p>
+          <h2>Checkout branding</h2>
+          <div className="daily-controls">
+            {["blue", "plum", "green"].map((c) => (
+              <Button
+                type="button"
+                key={c}
+                aria-pressed={accent === c}
+                variant="outline"
+                onClick={() => {
+                  setAccent(c);
+                  setStatus("");
+                }}
+              >
+                <span className="accent-dot" data-accent={c} />
+                {c[0].toUpperCase() + c.slice(1)}
+              </Button>
+            ))}
+          </div>
+          <label>
+            Receipt message
+            <Input
+              maxLength={100}
+              value={note}
+              placeholder="Thank you for your order"
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+          <Button disabled={shop.busy}>Save changes</Button>
+          {status && <p role="status">{status}</p>}
+          {shop.error && <p role="alert">{shop.error}</p>}
+        </form>
+        <div className="space-y-4">
+          <section className="work-card space-y-4">
+            <h2>Receipt preview</h2>
+            <div className="receipt-sample" data-accent={accent}>
+              <small>{data.name}</small>
+              <strong>Payment received</strong>
+              <p>{note || "Thank you for your order"}</p>
+            </div>
+          </section>
+          <section className="work-card space-y-4">
+            <h2>Account access</h2>
+            <p className="sub">Owner · {data.slug}</p>
+            <p>
+              End other dashboard sessions for this business. This browser stays
+              signed in.
+            </p>
+            <div className="daily-controls">
+              <Button
+                variant="outline"
+                disabled={shop.busy}
+                onClick={async () => {
+                  if (!confirm) return setConfirm(true);
+                  if (await shop.run({ action: "endSessions" }))
+                    setStatus("Other dashboard sessions ended.");
+                  setConfirm(false);
+                }}
+              >
+                {confirm ? "Confirm sign out" : "Sign out other sessions"}
+              </Button>
+              {confirm && (
+                <Button variant="outline" onClick={() => setConfirm(false)}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+            <a className="zy-button" data-kind="secondary" href="#team">
+              Manage team
+            </a>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SettlementHistory({ shop }: { shop: Shop }) {
+  const [copied, setCopied] = useState("");
+  const [network, setNetwork] = useState("All");
+  const data = shop.data!;
+  const paid = data.invoices
+    .filter(
+      (i) =>
+        i.checkoutPath &&
+        i.status === "Paid" &&
+        (network === "All" || i.currency === network),
+    )
+    .sort((a, b) => Date.parse(b.paidAt!) - Date.parse(a.paidAt!));
+  return (
+    <>
+      <section className="work-card">
+        <h2>Receiving networks</h2>
+        <p className="sub">
+          Test USDC goes to the network selected on each invoice.
+        </p>
+        {(["stellar", "evm"] as const).map((chain) => {
+          const address = data.wallets?.find((w) => w.chain === chain)?.address;
+          return (
+            <div key={chain} className="management-row">
+              <div className="flex items-center gap-3">
+                <Wallet size={19} />
+                <strong>
+                  {chain === "stellar" ? "Stellar testnet" : "Base Sepolia"}
+                </strong>
+              </div>
+              {address ? (
+                <details className="wallet-detail">
+                  <summary>Wallet details</summary>
+                  <p className="break-all">{address}</p>
+                  <Button
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(address);
+                        setCopied(address);
+                      } catch {
+                        setCopied("failed");
+                      }
+                    }}
+                  >
+                    <Copy />
+                    {copied === address ? "Copied" : "Copy address"}
+                  </Button>
+                  {copied === "failed" && (
+                    <p role="alert">Select the address to copy it manually.</p>
+                  )}
+                </details>
+              ) : (
+                <span className="sub">Awaiting setup</span>
+              )}
+            </div>
+          );
+        })}
+      </section>
+      <section className="work-card">
+        <div className="daily-heading">
+          <h2>Settlement history</h2>
+          <label>
+            <select
+              aria-label="Settlement currency"
+              value={network}
+              onChange={(e) => setNetwork(e.target.value)}
+            >
+              <option value="All">All payments</option>
+              <option>GHS</option>
+              <option>USDC-Stellar</option>
+              <option>USDC-Base</option>
+            </select>
+          </label>
+        </div>
+        <p className="sub">
+          Confirmed online receipts. Bank payouts are tracked separately by your
+          provider.
+        </p>
+        {!paid.length && (
+          <p className="daily-empty">No confirmed online payments yet.</p>
+        )}
+        {paid.map((i) => (
+          <div className="management-row" key={i.id}>
+            <div>
+              <strong>{i.title}</strong>
+              <small>
+                {i.paidAt &&
+                  new Date(i.paidAt).toLocaleString("en-GB", {
+                    timeZone: "UTC",
+                  })}{" "}
+                GMT · {i.currency}
+              </small>
+              {i.transactionId && (
+                <details>
+                  <summary>Transaction reference</summary>
+                  {i.transactionId}
+                </details>
+              )}
+            </div>
+            <strong>
+              {i.paymentMethod === "crypto"
+                ? money(BigInt(i.amount), i.currency!)
+                : "GH₵" + i.amount}
+            </strong>
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+
+function Notifications({
+  shop,
+  openInvoice,
+}: {
+  shop: Shop;
+  openInvoice: (invoice: Invoice) => void;
+}) {
+  const [filter, setFilter] = useState("All");
+  const [today, setToday] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  useEffect(() => {
+    const timer = setInterval(
+      () => setToday(new Date().toISOString().slice(0, 10)),
+      60000,
+    );
+    return () => clearInterval(timer);
+  }, []);
+  const verification = shop.data?.verification?.state;
+  const notices = invoiceNotices(
+    shop.can("sales.read") ? (shop.data?.invoices ?? []) : [],
+    today,
+  );
+  const list = notices.filter((n) => filter === "All" || filter === n.kind);
+  const showVerification =
+    verification && (filter === "All" || filter === "Verification");
+  return (
+    <div className="daily">
+      <SectionHeading shop={shop} title="Notifications" />
+      <section className="work-card">
+        <div className="work-filters-row">
+          {[
+            "All",
+            "Overdue",
+            "Payment received",
+            ...(verification ? ["Verification"] : []),
+          ].map((v) => (
+            <Button
+              key={v}
+              variant={filter === v ? "default" : "outline"}
+              aria-pressed={filter === v}
+              onClick={() => setFilter(v)}
+            >
+              {v}
+            </Button>
+          ))}
+        </div>
+        {showVerification && (
+          <div className="management-row">
+            <div>
+              <strong>Identity verification</strong>
+              <small>
+                {verification === "new"
+                  ? "Verify your identity to receive online payments."
+                  : verification === "approved"
+                    ? "Approved"
+                    : verification === "pending"
+                      ? "Under review"
+                      : verification === "expired"
+                        ? "Session expired"
+                        : "Declined"}
+              </small>
+            </div>
+            <a href="#payments" className="zy-button" data-kind="secondary">
+              Payment settings
+            </a>
+          </div>
+        )}
+        {list.map((n) => (
+          <div key={n.id} className="management-row">
+            <div>
+              <strong className={n.kind === "Overdue" ? "work-warning" : ""}>
+                {n.kind} · {n.amount}
+              </strong>
+              <small>
+                {n.invoice.title} · {n.date.slice(0, 10)}
+              </small>
+            </div>
+            <Button variant="outline" onClick={() => openInvoice(n.invoice)}>
+              View invoice
+            </Button>
+          </div>
+        ))}
+        {!list.length && !showVerification && (
+          <p className="daily-empty">No notifications here yet.</p>
+        )}
+      </section>
+    </div>
   );
 }

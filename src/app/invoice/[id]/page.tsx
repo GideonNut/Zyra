@@ -19,7 +19,7 @@ import {
   Mail,
   Phone,
   FileText
-} from 'lucide-react';
+} from '@/design-system/icons';
 import Link from 'next/link';
 
 export default function InvoiceDetailPage() {

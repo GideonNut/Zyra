@@ -96,13 +96,13 @@ export function WhatsAppTest() {
       const result = await response.json();
       
       if (response.ok) {
-        setTestResult(`✅ ${result.message}`);
+        setTestResult(`${result.message}`);
       } else {
-        setTestResult(`❌ ${result.error}`);
+        setTestResult(`Error — ${result.error}`);
       }
     } catch (error) {
       console.error('Error sending test message:', error);
-      setTestResult('❌ Error sending test message');
+      setTestResult('Error sending test message');
     } finally {
       setTestLoading(false);
     }
@@ -131,37 +131,37 @@ export function WhatsAppTest() {
               <div className="flex justify-between">
                 <span>Enabled:</span>
                 <span className={status.enabled ? 'text-green-600' : 'text-red-600'}>
-                  {status.enabled ? '✅' : '❌'}
+                  {status.enabled ? 'Yes' : 'No'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Configured:</span>
                 <span className={status.configured ? 'text-green-600' : 'text-red-600'}>
-                  {status.configured ? '✅' : '❌'}
+                  {status.configured ? 'Yes' : 'No'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Access Token:</span>
                 <span className={status.hasAccessToken ? 'text-green-600' : 'text-red-600'}>
-                  {status.hasAccessToken ? '✅' : '❌'}
+                  {status.hasAccessToken ? 'Yes' : 'No'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Phone Number ID:</span>
                 <span className={status.hasPhoneNumberId ? 'text-green-600' : 'text-red-600'}>
-                  {status.hasPhoneNumberId ? '✅' : '❌'}
+                  {status.hasPhoneNumberId ? 'Yes' : 'No'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Webhook Verification:</span>
                 <span className={status.webhookVerification ? 'text-green-600' : 'text-red-600'}>
-                  {status.webhookVerification ? '✅' : '❌'}
+                  {status.webhookVerification ? 'Yes' : 'No'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Webhook Secret:</span>
                 <span className={status.hasWebhookSecret ? 'text-green-600' : 'text-red-600'}>
-                  {status.hasWebhookSecret ? '✅' : '❌'}
+                  {status.hasWebhookSecret ? 'Yes' : 'No'}
                 </span>
               </div>
             </div>

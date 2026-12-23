@@ -1,6 +1,6 @@
 "use client";
 
-import { CoinsIcon } from "lucide-react";
+import { CoinsIcon } from "@/design-system/icons";
 import { useCallback, useMemo, useState, useEffect } from "react";
 import { type ThirdwebClient, Bridge } from "thirdweb";
 import { shortenAddress } from "thirdweb/utils";

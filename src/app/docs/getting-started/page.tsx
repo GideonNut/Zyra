@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowLeft, Clock, Calendar } from "lucide-react";
+import { ArrowLeft, Clock, Calendar } from "@/design-system/icons";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -161,7 +161,7 @@ export default function GettingStartedDoc() {
 
           <section>
             <p className="text-sm text-muted-foreground italic border-l-4 border-primary/30 pl-4">
-              Need help? Contact our support team at support@zyra.app or fill out the contact form on our home page.
+              Need help? <Link className="underline" href="/#contact">Contact the Zyra team</Link>.
             </p>
           </section>
         </div>
@@ -169,10 +169,10 @@ export default function GettingStartedDoc() {
         {/* Navigation */}
         <div className="mt-12 pt-8 border-t border-border/50 flex justify-between">
           <Link href="/docs">
-            <Button variant="outline">← Back to Docs</Button>
+            <Button variant="outline">Back to Docs</Button>
           </Link>
           <Link href="/docs/create-first-invoice">
-            <Button>Next: Creating Your First Invoice →</Button>
+            <Button>Next: Creating Your First Invoice</Button>
           </Link>
         </div>
       </main>

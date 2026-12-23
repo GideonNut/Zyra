@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/accordion";
 import { adminCryptoStatus, type AutomaticWallet } from "@/lib/admin-payment-status";
 import * as XLSX from "xlsx";
-import { Upload, FileSpreadsheet, AlertCircle, ArrowLeft } from "lucide-react";
+import { Upload, FileSpreadsheet, AlertCircle, ArrowLeft } from "@/design-system/icons";
 import {
   hasMobileMoneyPaymentConfiguration,
 } from "@/lib/payment-methods";

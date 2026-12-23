@@ -25,7 +25,7 @@ import {
   Eye,
   ArrowLeft,
   MapPin
-} from "lucide-react";
+} from "@/design-system/icons";
 import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "next/navigation";
 import { AddressManager } from "@/components/address-manager";

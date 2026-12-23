@@ -2,10 +2,10 @@
 
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/contexts/theme-context";
-import { Moon, Sun } from "lucide-react";
+import { ThemeIcon } from "@/design-system/icons";
 
 export function ThemeToggle() {
-  const { theme, toggleTheme } = useTheme();
+  const { toggleTheme } = useTheme();
 
   return (
     <Button
@@ -15,11 +15,7 @@ export function ThemeToggle() {
       className="h-9 w-9"
       aria-label="Toggle theme"
     >
-      {theme === "dark" ? (
-        <Sun className="h-4 w-4" />
-      ) : (
-        <Moon className="h-4 w-4" />
-      )}
+      <ThemeIcon className="h-4 w-4" />
     </Button>
   );
 }

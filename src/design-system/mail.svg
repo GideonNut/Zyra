@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180">
+<defs>
+<linearGradient id="blue" x2=".35" y2="1"><stop stop-color="#718cff"/><stop offset="1" stop-color="#1428bd"/></linearGradient>
+<linearGradient id="lip" x2=".2" y2="1"><stop stop-color="#748fff"/><stop offset=".55" stop-color="#3454ff"/><stop offset="1" stop-color="#1733ee"/></linearGradient>
+<linearGradient id="paper" x2=".4" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dce3f5"/></linearGradient>
+<linearGradient id="lime" x2=".32" y2=".9"><stop stop-color="#f7ff9a"/><stop offset="1" stop-color="#b9ee1f"/></linearGradient>
+</defs>
+<g transform="rotate(-10 112 90)">
+<path d="M27 72 Q27 64 37 59L103 17Q113 10 124 17L189 59Q198 65 198 72V143Q198 158 181 158H42Q27 158 27 143Z" fill="url(#blue)"/>
+<g transform="rotate(14 110 88)">
+<rect x="57" y="27" width="120" height="104" rx="10" fill="url(#paper)" stroke="#c3cbe1"/>
+<path d="M76 47h43" stroke="#334aff" stroke-width="7" stroke-linecap="round"/>
+<path d="M76 65h81m-81 15h58" stroke="#bcc6de" stroke-width="6" stroke-linecap="round"/>
+</g>
+<path d="M27 68L111 119 198 68V141Q198 157 182 157H43Q27 157 27 141Z" fill="url(#lip)" stroke="#96abff" stroke-width="1.3"/>
+<path d="M31 153L102 105Q113 98 124 105L194 152Q189 158 180 158H43Q35 158 31 153" fill="url(#lip)" stroke="#8098ff" stroke-width="1"/>
+</g>
+<g transform="rotate(8 190 47)"><circle cx="190" cy="49" r="32" fill="#8ab90d"/><circle cx="190" cy="46" r="32" fill="url(#lime)" stroke="#faffbb" stroke-width="1.5"/><path d="M178 58l23-24m-22 0h22v22" stroke="#172209" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</svg>

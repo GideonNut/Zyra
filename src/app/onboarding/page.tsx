@@ -35,7 +35,7 @@ export default function Onboarding() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   if (!access.data) return <MerchantLogin access={access} />;
-  if (business) return <main className="mx-auto max-w-lg space-y-5 px-5 py-10">
+  if (business) return <main className="work work-card work-legacy mx-auto max-w-lg space-y-5 px-5 py-10">
     <h1 className="text-3xl font-semibold">Business registered</h1>
     <p>You can create invoices now. Verify your identity to receive online payments.</p>
     <WalletSetup wallet={wallet} />
@@ -58,7 +58,7 @@ export default function Onboarding() {
       setBusy(false);
     }
   }
-  return <main className="mx-auto max-w-lg space-y-5 px-5 py-10">
+  return <main className="work work-card work-legacy mx-auto max-w-lg space-y-5 px-5 py-10">
     <Link href="/" className="text-sm underline">Back to Zyra</Link>
     <h1 className="text-3xl font-semibold">Set up your business</h1>
     {access.data.slug ? <Link className="block underline" href={"/c/" + access.data.slug}>Open {access.data.name}</Link> :

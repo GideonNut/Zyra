@@ -4,7 +4,7 @@ import { InvoiceProof } from "@/components/invoice-proof";
 
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Check, X } from 'lucide-react';
+import { Check, X } from '@/design-system/icons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 

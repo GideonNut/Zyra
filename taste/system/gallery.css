@@ -1,0 +1,233 @@
+body {
+  margin: 0;
+}
+.book {
+  max-width: 1300px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.book aside {
+  border-right: 1px solid var(--line);
+  padding: 44px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+.book aside strong {
+  font:
+    900 28px Satoshi,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.06em;
+  transform: skew(-6deg);
+  padding-left: 14px;
+}
+.book aside small {
+  margin-top: auto;
+  padding-left: 14px;
+}
+.book main {
+  padding: 42px clamp(20px, 4vw, 64px) 110px;
+  gap: 20px;
+}
+.book header {
+  margin-bottom: 10px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.hero,
+.line,
+.chips,
+.arts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.hero,
+.chips,
+.arts {
+  justify-content: space-between;
+}
+.hero {
+  height: 100%;
+  gap: 0;
+}
+.hero .zy-art {
+  width: 34%;
+}
+.hero .figure {
+  font-size: clamp(24px, 2.65vw, 40px);
+  font-weight: 620;
+  letter-spacing: -0.06em;
+  margin: 2px 0 10px;
+}
+.zy-stack:has(.hero) .zy-card {
+  background:
+    radial-gradient(ellipse at 110% 0, #6785ff44, transparent 68%),
+    var(--surface);
+}
+.zy-strip svg {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.line {
+  flex-wrap: wrap;
+}
+.title {
+  font:
+    900 32px/1.2 Satoshi,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.chips {
+  gap: 6px;
+}
+.chips > div {
+  flex: 1;
+  font-size: 13px;
+}
+.chips small {
+  font-size: 11px;
+}
+.chips > div > div {
+  height: 64px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin-bottom: 7px;
+}
+.arts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 22px;
+}
+.arts > div {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+@media (max-width: 1050px) {
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .hero .zy-art {
+    max-width: 125px;
+  }
+}
+@media (max-width: 760px) {
+  .book {
+    display: block;
+  }
+  .book aside {
+    padding: 0;
+    border: 0;
+  }
+  .book aside :is(strong, small) {
+    display: none;
+  }
+  .book main {
+    padding: 24px 14px calc(120px + env(safe-area-inset-bottom));
+    gap: 14px;
+  }
+  .pair {
+    gap: 14px;
+  }
+  .arts {
+    grid-template-columns: 1fr 1fr;
+  }
+  .book h1 {
+    font-size: 28px;
+  }
+  .chips small {
+    font-size: 10px;
+  }
+}
+@media (max-width: 370px) {
+  .chips {
+    flex-wrap: wrap;
+  }
+  .chips > div {
+    min-width: 60px;
+  }
+}
+.zy-landing {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  align-items: center;
+  padding: 22px 5%;
+  background:
+    radial-gradient(ellipse at 80% 50%, #476cff1f, transparent 62%),
+    var(--ground);
+  border-radius: 18px;
+}
+.zy-landing .zy-art {
+  width: 100%;
+  filter: drop-shadow(2px 14px 10px #16225027);
+}
+.zy-landing h2 {
+  font-size: clamp(32px, 4vw, 58px);
+  line-height: 1;
+  margin: 14px 0;
+  letter-spacing: -0.055em;
+}
+.zy-landing small {
+  font:
+    900 22px Satoshi,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.06em;
+  transform: skew(-6deg);
+  color: var(--ink);
+}
+.arts button {
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--ground);
+  border-radius: 16px;
+  font: inherit;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--ink);
+  padding: 14px 8px;
+}
+.arts button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px #324cff19;
+  color: var(--accent);
+}
+.arts button:active {
+  transform: scale(0.98);
+}
+@media (max-width: 760px) {
+  .zy-landing {
+    grid-template-columns: 1fr;
+  }
+  .arts {
+    gap: 10px;
+  }
+  .zy-landing .zy-art {
+    max-width: 330px;
+    margin: auto;
+  }
+}
+
+.icon-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+  gap: 12px;
+}
+.icon-samples > div {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding-block: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+}

@@ -29,6 +29,7 @@ export const command = z.discriminatedUnion("action", [
     .strictObject({
       action: z.literal("invoice"),
       title,
+      dueDate: z.iso.date().optional(),
       method: z.enum([
         "cash",
         "manual_mobile_money",

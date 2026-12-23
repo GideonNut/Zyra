@@ -17,7 +17,9 @@ export async function startCheckout(payload: {
   const { status, data } = await response.json();
   if (
     !response.ok ||
-    !status ||
+    status !== true ||
+    typeof data?.access_code !== "string" ||
+    !data.access_code.trim() ||
     data?.reference !== payload.reference ||
     new URL(data.authorization_url).origin !== "https://checkout.paystack.com"
   )

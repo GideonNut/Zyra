@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowLeft, Clock, Calendar } from "lucide-react";
+import { ArrowLeft, Clock, Calendar } from "@/design-system/icons";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -253,7 +253,7 @@ export default function CreateFirstInvoiceDoc() {
 
           <section>
             <p className="text-sm text-muted-foreground italic border-l-4 border-primary/30 pl-4">
-              💡 Tip: After sending, you can track your invoice&apos;s status in the dashboard. You&apos;ll be notified 
+              Tip: After sending, you can track your invoice&apos;s status in the dashboard. You&apos;ll be notified
               instantly when your customer opens the invoice or makes a payment!
             </p>
           </section>
@@ -262,10 +262,10 @@ export default function CreateFirstInvoiceDoc() {
         {/* Navigation */}
         <div className="mt-12 pt-8 border-t border-border/50 flex justify-between">
           <Link href="/docs/getting-started">
-            <Button variant="outline">← Getting Started</Button>
+            <Button variant="outline">Getting Started</Button>
           </Link>
           <Link href="/docs/payment-methods">
-            <Button>Payment Methods →</Button>
+            <Button>Payment Methods</Button>
           </Link>
         </div>
       </main>

@@ -103,7 +103,7 @@ export function MerchantSkeleton({ title = "Zyra" }: { title?: string }) {
 
 export function MerchantLogin({ access }: { access: ReturnType<typeof useMerchant> }) {
   if (access.restoring) return <MerchantSkeleton />;
-  return <main className="mx-auto max-w-md space-y-5 px-5 py-16">
+  return <main className="work work-card work-legacy mx-auto max-w-md space-y-5 px-5 py-16">
     <Link href="/" className="font-semibold">Zyra</Link>
     <h1 className="text-2xl font-semibold">Merchant sign-in</h1>
     {!access.owner ? <>

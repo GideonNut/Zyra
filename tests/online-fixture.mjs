@@ -76,11 +76,13 @@ export async function onlineFixture(t, pool, run) {
           const p = JSON.parse(opts.body);
           assert.equal(p.reference, expected);
           assert.equal(p.amount, 300);
+          assert.equal(p.callback_url, undefined);
           assert.deepEqual(p.channels, [channel]);
           return Response.json({
             status: true,
             data: {
               reference: expected,
+              access_code: "mock",
               authorization_url: "https://checkout.paystack.com/mock",
             },
           });
@@ -106,8 +108,19 @@ export async function onlineFixture(t, pool, run) {
         for (let i = 0; i < 2; i++)
           assert.equal(
             await initialize(ref, "payer@example.test", pool),
-            "https://checkout.paystack.com/mock",
+            "mock",
           );
+        if (ref === momo) {
+          // A session opened before popup support stored the hosted URL only.
+          await pool.query(
+            "update zyra.payment_jobs set payload=$1 where queue='onlineReceipts' and key=$2",
+            [{ url: "https://checkout.paystack.com/oldcode" }, ref],
+          );
+          assert.equal(
+            await initialize(ref, "payer@example.test", pool),
+            "oldcode",
+          );
+        }
         amount = 301;
         domain = "test";
         id = 100;

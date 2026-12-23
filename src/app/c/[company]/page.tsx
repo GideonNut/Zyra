@@ -1,7 +1,7 @@
 "use client";
 
 import { ConnectButton, WalletConnectButton } from "@/components/connect-button";
-import { FileText } from "lucide-react";
+import { FileText } from "@/design-system/icons";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useBrand } from "@/contexts/brand-context";
 import { useTheme } from "@/contexts/theme-context";

@@ -1,4 +1,14 @@
 "use client";
+import {
+  CheckCircle2,
+  CreditCard,
+  LockKeyhole,
+  Smartphone,
+  Wallet,
+  ArrowUpRight,
+} from "@/design-system/icons";
+import { money } from "@/lib/merchant/analytics";
+import { BrandLine, Profile } from "@/components/workspace";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import {
@@ -13,11 +23,14 @@ import { CctpCheckout } from "@/components/cctp-checkout";
 import { InvoiceProof } from "@/components/invoice-proof";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { decimal } from "@/lib/merchant/report";
+import { loadPaystack, openPaystack } from "@/lib/paystack-popup";
 
 type Order = {
+  note?: string;
+  accent?: string;
   business: string;
   title: string;
+  dueDate?: string;
   amount: string;
   asset: string;
   decimals: number;
@@ -48,6 +61,7 @@ function Checkout({ id }: { id: string }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [hash, setHash] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const path = "/api/checkout/" + encodeURIComponent(id);
   const key = "zyra:payment:" + id;
   useEffect(() => {
@@ -57,7 +71,9 @@ function Checkout({ id }: { id: string }) {
       try {
         const saved = hash || localStorage.getItem(key);
         if (saved && !hash) setHash(saved);
-        const reference = new URLSearchParams(location.search).get("reference");
+        const reference = verifying
+          ? id.replace("_", "-")
+          : new URLSearchParams(location.search).get("reference");
         if (
           reference &&
           id.startsWith("zyra_") &&
@@ -85,6 +101,9 @@ function Checkout({ id }: { id: string }) {
         const data: Order = await res.json();
         if (stopped) return;
         setOrder(data);
+        setError((current) =>
+          current.startsWith("Could not refresh") ? "" : current,
+        );
         if (data.paid) {
           localStorage.removeItem(key);
           setError("");
@@ -100,15 +119,19 @@ function Checkout({ id }: { id: string }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [hash, id, path, key]);
+  }, [hash, id, path, key, verifying]);
   async function pay(email?: string) {
-    if (busy || hash) return;
+    if (busy || hash || verifying) return;
     setBusy(true);
     setError("");
     try {
       if (email) {
-        const { url } = await post("/api/paystack/initialize", { id, email });
-        location.assign(url);
+        const popup = await loadPaystack();
+        const { accessCode } = await post("/api/paystack/initialize", {
+          id,
+          email,
+        });
+        if (await openPaystack(popup, accessCode)) setVerifying(true);
         return;
       }
       if (!wallet || !account) return;
@@ -140,25 +163,92 @@ function Checkout({ id }: { id: string }) {
     }
   }
   return (
-    <main className="mx-auto max-w-lg p-5 pt-12">
-      <p className="mb-6 font-bold tracking-tight">ZYRA · Test checkout</p>
-      <section className="space-y-5 rounded-2xl border p-6">
+    <main className="work work-checkout">
+      <BrandLine label="Test checkout" />
+      <section
+        className="work-card space-y-5 customer-checkout"
+        data-accent={order?.accent || "blue"}
+        data-paid={order?.paid}
+      >
         {order ? (
           <>
-            <header>
-              <p className="text-sm text-muted-foreground">{order.business}</p>
-              <h1 className="text-xl font-semibold">{order.title}</h1>
+            <header className="work-identity">
+              <Profile name={order.business} />
+              <div>
+                <p className="text-sm text-muted-foreground">
+                  {order.business}
+                </p>
+                <h1 className="text-xl font-semibold">{order.title}</h1>
+              </div>
             </header>
-            <p className="text-3xl font-semibold">
-              {order.asset === "GHS" ? "GH₵" : "USDC "}
-              {decimal(order.amount, order.decimals)}
-            </p>
+            <div className="work-bill">
+              <span>{order.paid ? "Amount paid" : "Invoice total"}</span>
+              <p>{money(BigInt(order.amount), order.asset)}</p>
+            </div>
+            <div className="receipt-details">
+              <div>
+                <span>Payment method</span>
+                <strong>
+                  {order.asset !== "GHS" ? (
+                    <>
+                      <Wallet />
+                      USDC
+                    </>
+                  ) : order.method === "card" ? (
+                    <>
+                      <CreditCard />
+                      Card
+                    </>
+                  ) : (
+                    <>
+                      <Smartphone />
+                      Mobile money
+                    </>
+                  )}
+                </strong>
+              </div>
+              {order.asset !== "GHS" && (
+                <div>
+                  <span>Merchant receives on</span>
+                  <strong>
+                    {order.asset === "USDC-Stellar"
+                      ? "Stellar testnet"
+                      : "Base Sepolia"}
+                  </strong>
+                </div>
+              )}
+              {order.dueDate && !order.paid && <div><span>Payment due</span><strong>{order.dueDate}</strong></div>}
+              <div>
+                <span>Invoice reference</span>
+                <strong title={id}>{id.slice(-10)}</strong>
+              </div>
+            </div>
             {order.paid ? (
-              <p role="status">Payment received</p>
+              <>
+                <p role="status" className="flex items-center gap-2">
+                  <CheckCircle2 size={18} />
+                  Payment received
+                </p>
+                {order.note && <p className="text-center">{order.note}</p>}
+                <Button
+                  variant="outline"
+                  className="print-receipt"
+                  onClick={() => window.print()}
+                >
+                  Print receipt
+                </Button>
+              </>
+            ) : verifying ? (
+              <p role="status">
+                Confirming your payment with Paystack. Please don’t pay again.
+              </p>
             ) : order.confirming ? (
               <p>Waiting for Base Sepolia confirmation. Do not pay again.</p>
             ) : !order.available ? (
-              <p>Online payments are paused for this business.</p>
+              <p role="status">
+                Online payments are paused for this business. Contact the
+                merchant for help.
+              </p>
             ) : order.asset === "GHS" ? (
               <form
                 className="space-y-4"
@@ -173,11 +263,15 @@ function Checkout({ id }: { id: string }) {
                     type="email"
                     required
                     name="email"
+                    placeholder="you@example.com"
                     autoComplete="email"
                   />
                 </label>
                 <Button disabled={busy}>
-                  Pay by {order.method === "card" ? "card" : "mobile money"}
+                  <LockKeyhole size={17} />
+                  {busy
+                    ? "Opening Paystack…"
+                    : "Pay " + money(BigInt(order.amount), order.asset)}
                 </Button>
               </form>
             ) : order.asset === "USDC-Stellar" && order.receiver ? (
@@ -190,10 +284,11 @@ function Checkout({ id }: { id: string }) {
               <p className="break-all">
                 Confirming on Base Sepolia. Do not pay again.{" "}
                 <a
-                  className="underline"
+                  className="zy-button"
+                  data-kind="secondary"
                   href={"https://sepolia.basescan.org/tx/" + hash}
                 >
-                  View transaction
+                  View transaction <ArrowUpRight size={15} />
                 </a>
               </p>
             ) : (
@@ -203,6 +298,13 @@ function Checkout({ id }: { id: string }) {
                   Pay test USDC on Base Sepolia
                 </Button>
               </>
+            )}
+            {!order.paid && order.available && (
+              <p className="sub text-center">
+                {order.asset === "GHS"
+                  ? "Paystack test checkout · Use test details only"
+                  : "Use test funds only"}
+              </p>
             )}
             {order.started && <InvoiceProof reference={id} paid={order.paid} />}
           </>

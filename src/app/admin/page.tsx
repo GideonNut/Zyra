@@ -1,4 +1,8 @@
 "use client";
+import { LayoutDashboard, Shield, Search, ChevronRight, Menu, X, LogOut, RefreshCw } from "@/design-system/icons";
+import { ThemeToggle } from "@/components/theme-toggle";
+import {money} from "@/lib/merchant/analytics";
+import { BrandLine, Profile, Panel } from "@/components/workspace";
 
 import { ownerInvitationsEnabled } from "@/lib/company-claim";
 import { useCallback, useEffect, useState } from "react";
@@ -39,13 +43,14 @@ import {
   Trash2,
   ArrowLeft,
   Mail
-} from "lucide-react";
+} from "@/design-system/icons";
 import { Spinner } from "@/components/ui/spinner";
 import { WalletManagement } from "@/components/wallet-management";
 import { EmailManager } from "@/components/email-manager";
 
 const overviewOnly = true;
 interface Company {
+  category?:string;
   paid?: number;
   ghs?: string;
   products?: number;
@@ -101,6 +106,7 @@ export default function MasterAdminPage() {
   const [passwordInput, setPasswordInput] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unavailable,setUnavailable]=useState(false);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [contactInterests, setContactInterests] = useState<ContactInterest[]>([]);
@@ -188,9 +194,10 @@ export default function MasterAdminPage() {
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      // Load companies from brands directory
+      setUnavailable(false);
       const companiesRes = await fetch('/api/admin/companies');
       if (!companiesRes.ok) {
+        if(companiesRes.status>=500)setUnavailable(true);
         setIsAuthenticated(false);
         return;
       }
@@ -209,8 +216,8 @@ export default function MasterAdminPage() {
       const interestsRes = await fetch('/api/admin/contact-interests');
       const interestsData = await interestsRes.json();
       setContactInterests(interestsData.interests || []);
-    } catch (error) {
-      console.error('Failed to load dashboard data:', error);
+    } catch {
+      setUnavailable(true);
     } finally {
       setLoading(false);
     }
@@ -326,12 +333,14 @@ export default function MasterAdminPage() {
     setShowDeleteDialog(true);
   }
 
+  if (loading) return <div className="work work-loading" role="status" aria-label="Loading businesses"/>;
+  if(unavailable)return <main className="work work-admin"><p role="alert">Business directory unavailable.</p><Button onClick={loadDashboardData}>Try again</Button></main>;
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4">
-        <Card className="w-full max-w-md">
+      <div className="work work-access">
+        <BrandLine label="Superadmin" /><Card className="work-card w-full max-w-md">
           <CardHeader>
-            <CardTitle className="text-2xl">Master Admin Access</CardTitle>
+            <CardTitle className="text-2xl">Superadmin sign-in</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handlePasswordSubmit} className="space-y-4">
@@ -348,7 +357,7 @@ export default function MasterAdminPage() {
                 />
               </div>
               {authError && (
-                <div className="text-sm text-destructive">{authError}</div>
+                <div role="alert" className="text-sm text-destructive">{authError}</div>
               )}
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading ? <Spinner className="h-4 w-4 mr-2" /> : null}
@@ -361,38 +370,7 @@ export default function MasterAdminPage() {
     );
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background">
-        <div className="flex items-center justify-center h-screen">
-          <Spinner className="h-8 w-8" />
-        </div>
-      </div>
-    );
-  }
-
-  if (overviewOnly) return (
-    <main className="mx-auto max-w-5xl p-6 space-y-5">
-      <header className="flex justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Businesses</h1>
-        <Button variant="outline" onClick={async () => {
-          await fetch("/api/admin/auth", {method:"DELETE"});
-          location.reload();
-        }}>Sign out</Button>
-      </header>
-      <p className="text-muted-foreground">Test books · Confirmed receipts in Ghana cedis · Read only</p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {companies.map(c => <Card key={c.id}>
-          <CardHeader><CardTitle>{c.name}</CardTitle><span>{c.slug} · {c.ownership}</span></CardHeader>
-          <CardContent className="space-y-2">
-            <p className="text-xl font-semibold">GH₵{c.ghs}</p>
-            <p>{c.totalInvoices} invoices · {c.paid} with payments · {c.products} products</p>
-            <p>{c.legacyWallets} legacy wallets · {c.stagingWallets} staging wallets</p>
-          </CardContent>
-        </Card>)}
-      </div>
-    </main>
-  );
+  if (overviewOnly) return <Directory companies={companies} reload={loadDashboardData}/>;
 
   return (
     <div className="min-h-screen bg-background">
@@ -937,4 +915,77 @@ export default function MasterAdminPage() {
       </main>
     </div>
   );
+}
+
+function Directory({companies,reload}:{companies:Company[];reload:()=>void}){
+ const [tab,setTab]=useState("Overview"),[query,setQuery]=useState(""),[menu,setMenu]=useState(false);
+ const [sort,setSort]=useState("name"),[selected,setSelected]=useState<Company>();
+ const [failure,setFailure]=useState(false);
+ const review=companies.filter(c=>c.ownerVerified===false);
+ const rows=(tab==="Ownership review"?review:companies).filter(c=>(c.name+" "+c.slug).toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>sort==="paid"?(b.paid??0)-(a.paid??0):sort==="date"?(b.createdAt||"").localeCompare(a.createdAt||""):a.name.localeCompare(b.name));
+ const total=companies.reduce((s,c)=>s+BigInt((c.ghs||"0.00").replace(".","")),BigInt(0));
+ const navigate=(name:string)=>{setTab(name);setMenu(false);setQuery("");window.scrollTo(0,0)};
+ return <div className="work work-home operator" data-sidebar="true" onKeyDown={e=>{if(e.key==="Escape")setMenu(false)}}>
+ <header className="border-b border-border bg-card"><div className="flex items-center justify-between py-4"><div className="flex items-center gap-2"><button id="business-menu" aria-controls="business-sidebar" aria-expanded={menu} aria-label="Admin menu" onClick={()=>setMenu(!menu)}>{menu?<X/>:<Menu/>}</button><strong>Superadmin</strong></div>
+ <div className="daily-controls"><ThemeToggle/><Button variant="outline" onClick={reload}><RefreshCw size={16}/>Refresh</Button></div></div></header>
+ <aside id="business-sidebar" data-open={menu}><span className="work-logo" role="img" aria-label="Zyra"/>
+ <nav className="work-actions" aria-label="Admin navigation">
+ {Object.entries({"Overview":LayoutDashboard,"Businesses":Building2,"Ownership review":Shield}).map(([name,Icon])=><button key={name} aria-current={tab===name?"page":undefined} onClick={()=>navigate(name)}><Icon/>{name}</button>)}
+ </nav>
+ <div className="side-account"><Button variant="outline" onClick={async()=>{try{const res=await fetch("/api/admin/auth",{method:"DELETE"});if(!res.ok)throw Error();location.reload()}catch{setFailure(true)}}}><LogOut/>Sign out</Button>{failure&&<p role="alert">Sign out failed. Please retry.</p>}</div></aside>
+ <main className="daily work-admin py-6">
+ <div className="work-identity"><div><p>Test businesses · Administration</p><h1>{tab}</h1></div></div>
+ {tab==="Overview"&&<div className="insight-cards">
+ <article className="work-card"><span>Businesses</span><strong>{companies.length}</strong><small>{review.length} awaiting ownership review</small></article>
+ <article className="work-card"><span>Confirmed receipts</span><strong>{money(total,"GHS")}</strong><small>Ghana cedis only</small></article>
+ <article className="work-card"><span>Invoices</span><strong>{companies.reduce((s,c)=>s+(c.totalInvoices??0),0)}</strong><small>All payment methods</small></article>
+ </div>}
+ <section>
+ <div className="daily-strip"><label className="stock-search"><Search size={17}/><Input type="search" aria-label="Find a business" placeholder="Search name or handle" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+ <label><select aria-label="Sort businesses" value={sort} onChange={e=>setSort(e.target.value)}><option value="name">Business name</option><option value="paid">Most paid invoices</option><option value="date">Recently registered</option></select></label></div>
+ <div className="work-card"><h2>{tab==="Ownership review"?"Needs review":"Business directory"} · {rows.length}</h2>
+ {!rows.length&&<p className="daily-empty">{query?"No matching businesses.":tab==="Ownership review"?"No outstanding ownership checks.":"No registered businesses yet."}</p>}
+ {rows.map(c=><div key={c.id} className="management-row">
+ <div className="work-identity"><Profile name={c.name}/><div><strong>{c.name}</strong><small>{c.slug}</small></div></div>
+ <div><small>Receipts</small>GH₵{c.ghs}</div>
+ <div><small>Invoices</small>{c.totalInvoices}</div>
+ <div><small>Ownership</small>{c.ownerVerified===false?"Needs review":c.ownership}</div>
+ <Button variant="outline" aria-label={"Review "+c.name} onClick={()=>setSelected(c)}>Review <ChevronRight size={16}/></Button></div>)}
+ </div></section>
+ </main>
+ <Panel open={!!selected} onOpenChange={open=>{if(!open)setSelected(undefined)}} title={selected?.name||"Business details"} hint={selected?.slug||"Business summary"}>
+ {selected&&<div className="space-y-3">
+ <BusinessAdmin key={selected.id} company={selected} saved={()=>{setSelected(undefined);reload()}}/>
+ {Object.entries({"Ownership":selected.ownerVerified===false?"Needs review":selected.ownership,"Registered":selected.createdAt?.slice(0,10),"GHS receipts":"GH₵"+selected.ghs,"Paid GHS invoices":selected.paid,"All invoices":selected.totalInvoices,"Products":selected.products,"Legacy wallets":selected.legacyWallets,"Staging wallets":selected.stagingWallets,"Last GHS receipt":selected.lastActivity?.slice(0,10)}).map(([label,value])=><div className="work-status" key={label}><span>{label}</span><strong>{value??"—"}</strong></div>)}
+ </div>}
+ </Panel></div>
+}
+
+function BusinessAdmin({company,saved}:{company:Company;saved:()=>void}){
+ const [action,setAction]=useState("profile");
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState("");
+ return <form className="work-inset grid gap-3" onSubmit={async e=>{
+   e.preventDefault();
+   const fields=Object.fromEntries(new FormData(e.currentTarget));
+   setBusy(true);setError("");
+   try{
+     const response=await fetch("/api/admin/companies",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({...fields,id:company.id,action})});
+     if(!response.ok){setError(response.status===401?"Sign in again.":response.status===409?"Check the business handle and refresh the directory.":"Could not save changes. Try again.");return}
+     saved();
+   }catch{setError("Connection lost. Refresh before retrying.")}
+   finally{setBusy(false)}
+ }}>
+ <label>Manage business<select className="w-full rounded-md border p-2 bg-background" value={action} disabled={busy} onChange={e=>{setError("");setAction(e.target.value)}}>
+ <option value="profile">Edit business profile</option>
+ <option value="revokeSessions">Sign out all members</option>
+ <option value="cancelInvites">Cancel pending invitations</option>
+ </select></label>
+ {action==="profile"?<>
+ <label>Business name<Input name="name" defaultValue={company.name} required minLength={2} maxLength={80}/></label>
+ <label>Category<Input name="category" defaultValue={company.category??""} required maxLength={60}/></label>
+ </>:<label key={action}>{action==="revokeSessions"?"Everyone, including the owner, will need to sign in again.":"All unused invitations will expire immediately."} Type {company.slug} to confirm.<Input required autoComplete="off" name="confirmSlug" onChange={e=>e.target.setCustomValidity(e.target.value===company.slug?"":"Enter the exact business handle.")}/></label>}
+ {error&&<p role="alert">{error}</p>}
+ <Button disabled={busy}>{busy?"Saving…":action==="profile"?"Save profile":action==="revokeSessions"?"Confirm sign-out":"Confirm cancellation"}</Button>
+ </form>
 }

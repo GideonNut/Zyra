@@ -12,7 +12,7 @@ import { client } from "@/lib/constants";
 import { getThirdwebNetwork } from "@/lib/thirdweb-payment-options";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Copy, Mail, Phone, Check } from "lucide-react";
+import { Copy, Mail, Phone, Check } from "@/design-system/icons";
 import { Spinner } from "@/components/ui/spinner";
 import { STELLAR_DECIMALS, explorerAccountUrl, explorerTxUrl } from "@/lib/stellar";
 
