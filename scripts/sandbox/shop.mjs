@@ -49,7 +49,7 @@ const input = z.union([
       action: z.literal("startKyc"),
       previous: z.uuid().nullable(),
       profile: z
-        .strictObject({ address: z.string(), tin: z.string() })
+        .strictObject({ address: z.string(), tin: z.string(), kind: z.enum(["individual", "registered"]).optional() })
         .optional(),
     }),
   }),

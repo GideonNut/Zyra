@@ -56,7 +56,7 @@ function SignedOutHome({ error }: { error?: string }) {
         </main>
       </div>
     );
-    return <LocalLogin />;
+    return <LocalLogin recovery={params.get("access") === "recover"} />;
   }
   return <Landing />;
 }

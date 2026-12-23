@@ -269,7 +269,7 @@ export function onboarding(pool, deliver, provider) {
       [ctx.business],
     );
     if (!input && saved) return;
-    const { tin, address, kind } = profile.parse({ ...input, kind: row.kind });
+    const { tin, address, kind } = profile.parse({ ...input, kind: row.kind ?? input?.kind });
     const context = ctx.business + ":" + kind;
     const details = JSON.stringify({ tin, address });
     if (saved) {
@@ -282,6 +282,12 @@ export function onboarding(pool, deliver, provider) {
       [ctx.business, kind, seal(profileKey, context, details), tin.slice(-4)],
     );
     if (!inserted.rowCount) throw new Conflict("Refresh payment details.");
+    if (!row.kind) {
+      await db.query(
+        "update zyra.businesses set settings=settings || jsonb_build_object('businessKind',$2::text) where id=$1",
+        [ctx.business, kind],
+      );
+    }
     await audit(
       db,
       ctx.business,

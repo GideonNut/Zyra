@@ -372,7 +372,7 @@ function LocalRegistration({
   return (
     <main className="work-card work-register space-y-4">
       <h1 className="text-2xl font-semibold">Register your business</h1>
-      {hosted && email && (
+      {hosted && email && linkWallet && (
         <ImportBusiness email={email} kind={kind} expanded={linkWallet} />
       )}
       <p className="text-sm text-muted-foreground">
@@ -505,11 +505,12 @@ function LocalVerification({ shop }: { shop: Shop }) {
   const verification = shop.data?.verification;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selectedKind, setSelectedKind] = useState("");
   if (!verification) return null;
   const { state, id } = verification;
-  const kind = shop.data?.businessKind;
+  const kind = shop.data?.businessKind || selectedKind;
   const setup = shop.data?.walletSetup;
-  const needsProfile = kind && !shop.data?.tinSuffix;
+  const needsProfile = (hosted || kind) && !shop.data?.tinSuffix;
   const ready = state === "approved" && setup === "ready";
   return (
     <div className="daily">
@@ -564,6 +565,22 @@ function LocalVerification({ shop }: { shop: Shop }) {
             >
               <h3 className="font-semibold">Enable online payments</h3>
               <p>Enter fictional details to test identity verification.</p>
+              {hosted && !shop.data?.businessKind && (
+                <label>
+                  Business type
+                  <select
+                    className={selectStyle}
+                    name="kind"
+                    required
+                    value={selectedKind}
+                    onChange={(event) => setSelectedKind(event.target.value)}
+                  >
+                    <option value="">Choose business type</option>
+                    <option value="individual">Individual</option>
+                    <option value="registered">Registered business</option>
+                  </select>
+                </label>
+              )}
               <label>
                 Business address
                 <Input
@@ -578,7 +595,7 @@ function LocalVerification({ shop }: { shop: Shop }) {
               <label>
                 {kind === "individual"
                   ? "Ghana Card PIN (TIN)"
-                  : "Organisation TIN"}
+                  : kind ? "Organisation TIN" : "Tax identification number"}
                 <Input
                   key={kind}
                   name="tin"
@@ -780,7 +797,7 @@ async function authPost(action: string, body: object = {}) {
   return response.json();
 }
 
-function ProviderLogin() {
+function ProviderLogin({ recovery }: { recovery: boolean }) {
   const realEmail = hosted || process.env.NEXT_PUBLIC_LOCAL_EMAIL === "1";
   const [remaining, setRemaining] = useState(0);
   useEffect(() => {
@@ -793,7 +810,6 @@ function ProviderLogin() {
   }, [remaining]);
   const [notice, setNotice] = useState("");
   const [email, setEmail] = useState("");
-  const [linkWallet, setLinkWallet] = useState(false);
   const [register, setRegister] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -805,7 +821,7 @@ function ProviderLogin() {
   if (register)
     return (
       <LocalRegistration
-        linkWallet={linkWallet}
+        linkWallet={recovery}
         email={register}
         back={() =>
           void authPost("logout")
@@ -837,33 +853,6 @@ function ProviderLogin() {
               "."
             : "Use a fictional email. Codes go to the local test inbox."}
       </p>
-      {!email && hosted && (
-        <>
-          <div className="journey switcher">
-            <Button
-              variant={linkWallet ? "ghost" : "outline"}
-              aria-pressed={!linkWallet}
-              onClick={() => setLinkWallet(false)}
-            >
-              Email
-            </Button>
-            <Button
-              variant={linkWallet ? "outline" : "ghost"}
-              aria-pressed={linkWallet}
-              onClick={() => setLinkWallet(true)}
-            >
-              <Wallet />
-              WalletConnect
-            </Button>
-          </div>
-          {linkWallet && (
-            <p className="work-note">
-              Verify your email first. If you have an older business, connect
-              its wallet once to link it to this email.
-            </p>
-          )}
-        </>
-      )}
       <form
         className="grid gap-4"
         onSubmit={async (event) => {
@@ -974,11 +963,11 @@ function ProviderLogin() {
   );
 }
 
-export function LocalLogin() {
+export function LocalLogin({ recovery = false }: { recovery?: boolean }) {
   return (
     <div className="work work-access">
       <BrandLine label="Merchant access" />
-      {connected ? <ProviderLogin /> : <CodeLogin />}
+      {connected ? <ProviderLogin recovery={recovery} /> : <CodeLogin />}
     </div>
   );
 }
@@ -2017,7 +2006,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
             <span>
               {data.businessKind === "registered"
                 ? "Registered business"
-                : "Individual"}
+                : data.businessKind ? "Individual" : "Business type pending"}
             </span>
           </div>
           <label>

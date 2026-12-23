@@ -238,6 +238,26 @@ test("Next handler uses secure cookies, open email registration and PostgreSQL t
   assert.equal((await res.json()).products.length, 1);
   assert.equal((await call("/logout", {})).status, 200);
   assert.equal((await call("")).status, 401);
+
+  // A migrated Thirdweb email must still prove inbox ownership.
+  jar.clear();
+  const legacyEmail = "legacy@example.test";
+  const id = randomUUID();
+  const migrated = fixture({ slug: "legacy-store" });
+  for (const [sql, params] of migrated.seed) await pool.query(sql, params);
+  await pool.query(
+    `insert into zyra_auth_user(id,name,email,"emailVerified") values($1,'',$2,false)`,
+    [id, legacyEmail],
+  );
+  await pool.query(
+    "insert into zyra.identities(provider,subject,merchant_id,verified_at) values('better-auth',$1,$2,now())",
+    [id, migrated.actor],
+  );
+  assert.equal((await call("/resume", {})).status, 401);
+  assert.equal((await call("/send", { email: legacyEmail })).status, 200);
+  assert.equal((await call("/verify", { email: legacyEmail, otp })).status, 200);
+  assert.equal((await (await call("/resume", {})).json()).registered, true);
+  assert.equal((await (await call("")).json()).slug, migrated.slug);
 });
 
 test("only owners provision staff and revocation ends the cashier session", async (t) => {
