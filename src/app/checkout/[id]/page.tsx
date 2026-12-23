@@ -302,7 +302,7 @@ function Checkout({ id }: { id: string }) {
             {!order.paid && order.available && (
               <p className="sub text-center">
                 {order.asset === "GHS"
-                  ? "Paystack test checkout · Use test details only"
+                  ? "Use test payment details only."
                   : "Use test funds only"}
               </p>
             )}

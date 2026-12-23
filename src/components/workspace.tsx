@@ -34,7 +34,7 @@ export function Panel({
   onOpenChange,
 }: {
   title: string;
-  hint: string;
+  hint?: string;
   children: ReactNode;
   trigger?: ReactElement;
   open?: boolean;
@@ -52,7 +52,7 @@ export function Panel({
               <X size={19} />
             </Dialog.Close>
           </header>
-          <Dialog.Description>{hint}</Dialog.Description>
+          {hint && <Dialog.Description>{hint}</Dialog.Description>}
           {children}
         </Dialog.Popup>
       </Dialog.Portal>

@@ -5,13 +5,7 @@ import type { Invoice } from "@/lib/invoice-filtering";
 import { Button } from "./ui/button";
 import { Download } from "@/design-system/icons";
 
-export function Analytics({
-  invoices,
-  name,
-}: {
-  invoices: Invoice[];
-  name: string;
-}) {
+export function Analytics({ invoices }: { invoices: Invoice[] }) {
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const [end, setEnd] = useState(today),
     [days, setDays] = useState(7),
@@ -64,7 +58,6 @@ export function Analytics({
       <div className="daily-heading">
         <div className="work-identity">
           <div>
-            <p>{name} · Ghana time (GMT)</p>
             <h1>Analytics</h1>
           </div>
         </div>
@@ -78,8 +71,8 @@ export function Analytics({
           Currency
           <select value={asset} onChange={(e) => setAsset(e.target.value)}>
             <option value="GHS">Ghana cedi</option>
-            <option value="USDC-Base">USDC · Base</option>
-            <option value="USDC-Stellar">USDC · Stellar</option>
+            <option value="USDC-Base">USDC on Base</option>
+            <option value="USDC-Stellar">USDC on Stellar</option>
           </select>
         </label>
         <label>
@@ -145,9 +138,9 @@ export function Analytics({
                         maximumFractionDigits: 1,
                         signDisplay: "exceptZero",
                       }) + "%") +
-                  " · Previous " +
+                  " over the previous " +
                   days +
-                  " days " +
+                  " days. Previous total " +
                   amount(data.previous)}
             </p>
           </div>
@@ -169,7 +162,8 @@ export function Analytics({
         {data.count ? (
           <>
             <div className="chart-readout">
-              {date(focus.day)} · <strong>{amount(focus[key])}</strong>
+              {date(focus.day)}{" "}
+              <strong className="ml-2">{amount(focus[key])}</strong>
             </div>
             <div
               className="trend"

@@ -380,7 +380,7 @@ function Dashboard() {
               {menuOpen ? <X size={21} /> : <Menu size={21} />}
             </button>
             <span className="work-logo" aria-label="Zyra" role="img" />
-            <span className="work-breadcrumb">Dashboard</span>
+            <span className="work-breadcrumb">Test payments only</span>
           </div>
           <div className="flex items-center gap-2 md:gap-4">
             <ThemeToggle />
@@ -388,7 +388,6 @@ function Dashboard() {
               open={isModalOpen}
               onOpenChange={setIsModalOpen}
               title="Create invoice"
-              hint={"Test invoice · Choose how your customer will pay."}
               trigger={<Button><Plus />Create invoice</Button>}
             >
                 <LocalInvoice shop={shop} done={invoice => {setIsModalOpen(false);if(invoice)setSelectedInvoice(invoice)}} />
@@ -415,7 +414,6 @@ function Dashboard() {
         <div className="mb-4 md:mb-6">
           <div className="work-identity">
             <div>
-              <p>{(ledger ? shop.data?.name : shop.data?.role) + " · Test payments only"}</p>
               <h1>{ledger ? "Invoices" : brand?.name || "Dashboard"}</h1>
             </div>
             {shop.error && <p role="alert">{shop.error}</p>}
@@ -469,7 +467,7 @@ function Dashboard() {
                   <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
                     <DialogHeader>
                       <DialogTitle>Profit Breakdown</DialogTitle>
-                      <DialogDescription>Tap each sale to see the item-level profit behind it.</DialogDescription>
+                      <DialogDescription>Profit by item</DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
                       <div className="rounded-lg border border-border/50 bg-muted/30 p-3 md:p-4">

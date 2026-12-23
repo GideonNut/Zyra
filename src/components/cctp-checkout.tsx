@@ -227,7 +227,7 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
         <ArrowRight size={16} className="text-muted-foreground" />
         <span>Stellar{!live && " testnet"}</span>
       </div>
-      <p className="break-all text-xs text-muted-foreground">Recipient · {receiver}</p>
+      <p className="break-all text-xs text-muted-foreground">Recipient <span>{receiver}</span></p>
       {payment?.state !== "review" && (
         <ol className="grid grid-cols-2 gap-2 text-xs" aria-label="Payment progress">
           {steps.map((label, i) => (

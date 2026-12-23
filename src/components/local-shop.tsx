@@ -11,6 +11,7 @@ import {
   Shield,
   CreditCard,
   SlidersHorizontal,
+  ChevronDown,
 } from "@/design-system/icons";
 import { invoiceNotices } from "@/lib/merchant/notifications";
 import { Analytics } from "./analytics";
@@ -376,8 +377,7 @@ function LocalRegistration({
         <ImportBusiness email={email} kind={kind} expanded={linkWallet} />
       )}
       <p className="text-sm text-muted-foreground">
-        Test payments only · Use fictional business details. You can create invoices and record
-        cash or MoMo sales immediately.
+        Use fictional details for this test account.
       </p>
       <form
         className="grid gap-4"
@@ -510,278 +510,232 @@ function LocalVerification({ shop }: { shop: Shop }) {
   const { state, id } = verification;
   const kind = shop.data?.businessKind || selectedKind;
   const setup = shop.data?.walletSetup;
-  const needsProfile = (hosted || kind) && !shop.data?.tinSuffix;
-  const ready = state === "approved" && setup === "ready";
+  const needsProfile =
+    !["approved", "pending"].includes(state) &&
+    (hosted || kind) &&
+    !shop.data?.tinSuffix;
+  const approved = state === "approved";
+  const ready = approved && (setup === "ready" || !connected);
+  const failed = setup === "failed" || setup === "unconfigured";
+  const status = approved
+    ? ready
+      ? "Payments enabled"
+      : failed
+        ? "Setup unavailable"
+        : "Setting up payments"
+    : {
+        new: "Not verified",
+        pending: "In review",
+        expired: "Verification expired",
+        declined: "Verification declined",
+      }[state];
   return (
-    <div className="daily">
-      <SectionHeading
-        shop={shop}
-        title={state === "new" ? "Enable payments" : "Payment settings"}
-      />
-      <div className="payment-layout">
-        <section className="work-card work-verification space-y-4">
-          <h2 className="flex items-center gap-2">
-            <Shield size={22} /> Identity verification
+    <>
+      <section className="work-card work-verification" data-ready={ready}>
+        <div className="daily-heading">
+          <h2>
+            <Shield size={21} />{" "}
+            {approved ? "Online payments" : "Identity verification"}
           </h2>
-          <div className="work-status" data-ready={state === "approved"}>
-            <strong>Verification status</strong>
-            <span>{state === "new" ? "Not started" : state}</span>
-          </div>
-          <ol className="work-progress-steps">
-            {["Business registered", "Business details", "Verify identity"].map(
-              (label, n) => (
-                <li
-                  key={label}
-                  data-done={
-                    n === 0 ||
-                    state === "approved" ||
-                    (n === 1 && !needsProfile)
-                  }
+          <span
+            className="setup-status"
+            data-ready={ready}
+            data-error={failed || state === "declined" || state === "expired"}
+          >
+            {status}
+          </span>
+        </div>
+        {connected && !approved && (
+          <p>
+            Use test details only. Never upload personal documents or selfies.
+          </p>
+        )}
+        {approved && !ready && (
+          <p>
+            {setup === "failed"
+              ? "Check the status to retry setup."
+              : setup === "unconfigured"
+                ? "Payment setup is temporarily unavailable."
+                : "Check the status to finish setup."}
+          </p>
+        )}
+        {needsProfile && (
+          <form
+            className="setup-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void shop.run({
+                action: "startKyc",
+                previous: id,
+                profile: Object.fromEntries(new FormData(event.currentTarget)),
+              });
+            }}
+          >
+            {hosted && !shop.data?.businessKind && (
+              <label>
+                Business type
+                <select
+                  className={selectStyle}
+                  name="kind"
+                  required
+                  value={selectedKind}
+                  onChange={(event) => setSelectedKind(event.target.value)}
                 >
-                  {label}
-                </li>
-              ),
+                  <option value="">Choose business type</option>
+                  <option value="individual">Individual</option>
+                  <option value="registered">Registered business</option>
+                </select>
+              </label>
             )}
-          </ol>
-          {state === "pending" && (
-            <p role="status">
-              Your verification is in review. You can keep creating invoices
-              while you wait.
-            </p>
-          )}
-          {needsProfile && (
-            <form
-              className="grid gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void shop.run({
-                  action: "startKyc",
-                  previous: id,
-                  profile: Object.fromEntries(
-                    new FormData(event.currentTarget),
-                  ),
-                });
-              }}
-            >
-              <h3 className="font-semibold">Enable online payments</h3>
-              <p>Enter fictional details to test identity verification.</p>
-              {hosted && !shop.data?.businessKind && (
-                <label>
-                  Business type
-                  <select
-                    className={selectStyle}
-                    name="kind"
-                    required
-                    value={selectedKind}
-                    onChange={(event) => setSelectedKind(event.target.value)}
-                  >
-                    <option value="">Choose business type</option>
-                    <option value="individual">Individual</option>
-                    <option value="registered">Registered business</option>
-                  </select>
-                </label>
-              )}
-              <label>
-                Business address
-                <Input
-                  name="address"
-                  required
-                  minLength={5}
-                  maxLength={200}
-                  placeholder="Street or landmark, town and region"
-                  autoComplete="off"
-                />
-              </label>
-              <label>
-                {kind === "individual"
-                  ? "Ghana Card PIN (TIN)"
-                  : kind ? "Organisation TIN" : "Tax identification number"}
-                <Input
-                  key={kind}
-                  name="tin"
-                  required
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoCapitalize="characters"
-                  maxLength={32}
-                  pattern={
-                    kind === "individual"
-                      ? "[A-Za-z]{3}(?: |-)?[0-9]{9}(?: |-)?[0-9]"
-                      : "(?=.*[0-9])[A-Za-z0-9]{8,20}"
-                  }
-                  title={
-                    kind === "individual"
-                      ? "Three letters followed by ten digits"
-                      : "8 to 20 letters and digits, including at least one digit"
-                  }
-                  placeholder={
-                    kind === "individual"
-                      ? "GHA-000000000-0"
-                      : "Enter the organisation’s TIN"
-                  }
-                />
-              </label>
+            <label>
+              Business address
+              <Input
+                name="address"
+                required
+                minLength={5}
+                maxLength={200}
+                placeholder="Street, town and region"
+                autoComplete="off"
+              />
+            </label>
+            <label>
+              {kind === "individual"
+                ? "Ghana Card PIN (TIN)"
+                : kind
+                  ? "Organisation TIN"
+                  : "Tax identification number"}
+              <Input
+                disabled={!kind}
+                name="tin"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="characters"
+                maxLength={32}
+                pattern={
+                  kind === "individual"
+                    ? "[A-Za-z]{3}(?: |-)?[0-9]{9}(?: |-)?[0-9]"
+                    : "(?=.*[0-9])[A-Za-z0-9]{8,20}"
+                }
+                title={
+                  kind === "individual"
+                    ? "Three letters followed by ten digits"
+                    : "8 to 20 letters and digits, including at least one digit"
+                }
+                placeholder={
+                  kind === "individual"
+                    ? "GHA-000000000-0"
+                    : kind
+                      ? "Organisation TIN"
+                      : ""
+                }
+              />
+            </label>
 
-              <Button disabled={shop.busy}>Continue to verification</Button>
+            <div className="setup-actions">
+              <Button disabled={shop.busy}>Start verification</Button>
+            </div>
+          </form>
+        )}
+        {shop.data?.tinSuffix && <p>TIN ending in {shop.data.tinSuffix}</p>}
+        {!needsProfile && (
+          <div className="setup-actions">
+            {state !== "approved" && state !== "pending" && (
               <Button
-                type="button"
+                disabled={shop.busy}
+                onClick={() => shop.run({ action: "startKyc", previous: id })}
+              >
+                {state === "new" ? "Start verification" : "Retry verification"}
+              </Button>
+            )}
+            {connected && state === "pending" && (
+              <Button
+                disabled={shop.busy}
+                onClick={() => shop.run({ action: "startKyc", previous: id })}
+              >
+                Resume verification
+              </Button>
+            )}
+            {connected && (state === "approved" || state === "pending") && (
+              <Button
                 variant="outline"
                 disabled={shop.busy}
-                onClick={() => {
-                  location.hash = "overview";
-                }}
+                onClick={() => shop.run({ action: "refreshKyc" })}
               >
-                Cancel
+                Check status
               </Button>
-            </form>
-          )}
-          {connected && state !== "approved" && (
-            <p className="text-sm text-muted-foreground">
-              Didit sandbox · Use test data only. Never upload personal
-              documents or selfies.
-            </p>
-          )}
-          {shop.data?.tinSuffix && (
-            <p className="text-sm text-muted-foreground">
-              TIN ending in {shop.data.tinSuffix} · Self-reported
-            </p>
-          )}
-          {!needsProfile && (
-            <p>
-              {state === "approved"
-                ? setup === "ready"
-                  ? "Test payment accounts ready. Use test funds only."
-                  : setup === "failed"
-                    ? "Identity approved. Payment setup failed. Check status to retry."
-                    : setup === "unconfigured"
-                      ? "Identity approved. Test payment service unavailable."
-                      : setup === "pending"
-                        ? "Identity approved. Check status to finish setup."
-                        : "Test identity approved"
-                : state === "pending"
-                  ? "Verification pending. Manual sales remain available."
-                  : state === "new"
-                    ? "Verify your identity to set up online payments."
-                    : state === "expired"
-                      ? "Verification expired. Verify again to receive payments."
-                      : "Verification declined. Try again to receive payments."}
-            </p>
-          )}
-          {!needsProfile && state !== "approved" && state !== "pending" && (
-            <Button
-              disabled={shop.busy}
-              onClick={() => shop.run({ action: "startKyc", previous: id })}
-            >
-              {state === "new" ? "Start verification" : "Retry verification"}
-            </Button>
-          )}
-          {connected && state === "pending" && (
-            <Button
-              disabled={shop.busy}
-              onClick={() => shop.run({ action: "startKyc", previous: id })}
-            >
-              Resume verification
-            </Button>
-          )}
-          {connected && (state === "approved" || state === "pending") && (
-            <Button
-              variant="outline"
-              disabled={shop.busy}
-              onClick={() => shop.run({ action: "refreshKyc" })}
-            >
-              Check status
-            </Button>
-          )}
-          {!connected && state === "pending" && (
-            <Button variant="outline" onClick={() => location.reload()}>
-              Refresh status
-            </Button>
-          )}
-          {!connected &&
-            id &&
-            (state === "pending" || state === "approved") && (
-              <details className="text-sm">
-                <summary className="cursor-pointer">
-                  Local reviewer simulator
-                </summary>
-                <form
-                  className="mt-2 grid gap-2"
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const fields = Object.fromEntries(
-                      new FormData(e.currentTarget),
-                    );
-                    setBusy(true);
-                    try {
-                      const result = await fetch(shopApi + "/review", {
-                        method: "POST",
-                        credentials: "omit",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          ...fields,
-                          sessionId: id,
-                          eventId: crypto.randomUUID(),
-                        }),
-                      });
-                      if (!result.ok) throw Error();
-                      location.reload();
-                    } catch {
-                      setError(
-                        "Check the separate reviewer code and refresh the verification status.",
-                      );
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  <label>
-                    Reviewer code
-                    <Input
-                      name="code"
-                      type="password"
-                      required
-                      autoComplete="off"
-                    />
-                  </label>
-                  <label>
-                    Simulated decision
-                    <select name="decision" className={selectStyle}>
-                      {state === "pending" && (
-                        <option value="approved">Approve</option>
-                      )}
-                      <option value="declined">Decline</option>
-                      <option value="expired">Expire</option>
-                    </select>
-                  </label>
-                  {error && <p role="alert">{error}</p>}
-                  <Button disabled={busy}>Submit test decision</Button>
-                </form>
-              </details>
             )}
-          {shop.error && <p role="alert">{shop.error}</p>}
-        </section>
-        <section className="work-card payment-summary space-y-4">
-          <h2 className="flex items-center gap-2">
-            <CreditCard size={22} /> Payment access
-          </h2>
-          <div className="work-status" data-ready={ready}>
-            <strong>Online payments</strong>
-            <span>
-              {ready
-                ? "Enabled"
-                : state === "approved"
-                  ? "Setup incomplete"
-                  : "Locked"}
-            </span>
+            {!connected && state === "pending" && (
+              <Button variant="outline" onClick={() => location.reload()}>
+                Refresh status
+              </Button>
+            )}
           </div>
-          <p>
-            {ready
-              ? "Use test funds only."
-              : "You can create invoices and record manual sales while online payments are locked."}
-          </p>
-        </section>
-      </div>
-      <SettlementHistory shop={shop} />
-    </div>
+        )}
+        {!connected && id && (state === "pending" || state === "approved") && (
+          <details className="text-sm">
+            <summary className="cursor-pointer">
+              Local reviewer simulator
+            </summary>
+            <form
+              className="mt-2 grid gap-2"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const fields = Object.fromEntries(
+                  new FormData(e.currentTarget),
+                );
+                setBusy(true);
+                try {
+                  const result = await fetch(shopApi + "/review", {
+                    method: "POST",
+                    credentials: "omit",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      ...fields,
+                      sessionId: id,
+                      eventId: crypto.randomUUID(),
+                    }),
+                  });
+                  if (!result.ok) throw Error();
+                  location.reload();
+                } catch {
+                  setError(
+                    "Check the separate reviewer code and refresh the verification status.",
+                  );
+                  setBusy(false);
+                }
+              }}
+            >
+              <label>
+                Reviewer code
+                <Input
+                  name="code"
+                  type="password"
+                  required
+                  autoComplete="off"
+                />
+              </label>
+              <label>
+                Simulated decision
+                <select name="decision" className={selectStyle}>
+                  {state === "pending" && (
+                    <option value="approved">Approve</option>
+                  )}
+                  <option value="declined">Decline</option>
+                  <option value="expired">Expire</option>
+                </select>
+              </label>
+              {error && <p role="alert">{error}</p>}
+              <Button disabled={busy}>Save test decision</Button>
+            </form>
+          </details>
+        )}
+        {shop.error && <p role="alert">{shop.error}</p>}
+      </section>
+      {(approved || !!shop.data?.wallets?.length) && (
+        <ReceivingNetworks shop={shop} />
+      )}
+    </>
   );
 }
 
@@ -836,8 +790,8 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
         className="journey"
         aria-label={email ? "Step 2 of 2" : "Step 1 of 2"}
       >
-        <span data-active>1 · Email</span>
-        <span data-active={!!email}>2 · Confirmation</span>
+        <span data-active>Email</span>
+        <span data-active={!!email}>Confirmation</span>
       </div>
       <h1 className="text-2xl font-semibold">
         {email ? "Enter your code" : "Sign in or register"}
@@ -876,10 +830,10 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
               err instanceof Error && err.message === "unavailable"
                 ? "Sign-in is temporarily unavailable. Try again in a moment."
                 : err instanceof Error && err.message === "rate-limit"
-                ? "Too many attempts. Wait a minute and try again."
-                : email
-                  ? "Check the code or request a new one."
-                  : "Could not send a code. Please try again.",
+                  ? "Too many attempts. Wait a minute and try again."
+                  : email
+                    ? "Check the code or request a new one."
+                    : "Could not send a code. Please try again.",
             );
           } finally {
             setBusy(false);
@@ -1043,7 +997,7 @@ function Fields({ products }: { products: Product[] }) {
     <>
       {products.map((p) => (
         <option key={p.id} value={p.sku}>
-          {p.name} · {p.price} GHS · {p.quantity} in stock
+          {p.name} at GH₵{p.price} ({p.quantity} in stock)
         </option>
       ))}
     </>
@@ -1180,22 +1134,14 @@ export function LocalTools({
             {shop.can("stock.manage") ? "Manage stock" : "Inventory"}
           </a>
         )}
-        {shop.can("sales.create") && verification && (
-          <a
-            href="#payments"
-            aria-current={section === "payments" ? "page" : undefined}
-            onClick={closeMenu}
-          >
-            <CreditCard />
-            {verification.state === "new"
-              ? "Enable payments"
-              : "Payment settings"}
-          </a>
-        )}
         {shop.data?.role === "owner" && (
           <a
             href="#business"
-            aria-current={section === "business" ? "page" : undefined}
+            aria-current={
+              ["business", "payments", "settlements"].includes(section)
+                ? "page"
+                : undefined
+            }
             onClick={closeMenu}
           >
             <Settings />
@@ -1273,10 +1219,10 @@ export function LocalInvoice({
         >
           <option value="cash">Cash</option>
           <option value="manual_mobile_money">Manual MoMo</option>
-          <option value="mobile_money">Mobile money · online</option>
-          <option value="card">Card · online</option>
-          <option value="stellar">USDC · receive on Stellar testnet</option>
-          <option value="base">USDC · receive on Base Sepolia</option>
+          <option value="mobile_money">Online MoMo</option>
+          <option value="card">Card</option>
+          <option value="stellar">USDC on Stellar</option>
+          <option value="base">USDC on Base</option>
         </select>
       </label>
       <label>
@@ -1386,10 +1332,10 @@ export function LocalInvoice({
       {shop.error && <p role="alert">{shop.error}</p>}
       <p className="work-note work-inset">
         {method === "cash" || method === "manual_mobile_money"
-          ? "Save the invoice first. Record the payment in your dashboard once you receive it."
+          ? "Record payment when the customer pays."
           : shop.data?.approved
             ? "Share the invoice link with your customer after saving."
-            : "You can save this invoice now. Verify your identity to accept online payments."}
+            : "Verify your identity before accepting online payments."}
       </p>
       <Button disabled={shop.busy}>
         {shop.busy ? "Saving…" : "Save invoice"}
@@ -1398,15 +1344,8 @@ export function LocalInvoice({
   );
 }
 
-function SectionHeading({ shop, title }: { shop: Shop; title: string }) {
-  return (
-    <div className="work-identity">
-      <div>
-        <p>{shop.data?.name}</p>
-        <h1>{title}</h1>
-      </div>
-    </div>
-  );
+function SectionHeading({ title }: { title: string }) {
+  return <h1>{title}</h1>;
 }
 
 export function managementSection(shop: Shop, section: string) {
@@ -1420,11 +1359,12 @@ export function managementSection(shop: Shop, section: string) {
   if (section === "#business" && shop.data?.role === "owner") return "business";
   if (section === "#stock" && shop.can("stock.read")) return "stock";
   if (
-    section === "#payments" &&
+    (section === "#payments" || section === "#settlements") &&
+    shop.data?.role === "owner" &&
     shop.can("sales.create") &&
     shop.data?.verification
   )
-    return "payments";
+    return section === "#payments" ? "payments" : "settlements";
   if (section === "#team" && connected && shop.can("staff.manage"))
     return "team";
 }
@@ -1441,15 +1381,60 @@ export function Management({
     | "team"
     | "stock"
     | "payments"
+    | "settlements"
     | "business"
     | "analytics";
 }) {
   if (section === "notifications")
     return <Notifications shop={shop} openInvoice={openInvoice} />;
   if (section === "analytics" && shop.data)
-    return <Analytics invoices={shop.data.invoices} name={shop.data.name} />;
-  if (section === "business") return <BusinessSettings shop={shop} />;
-  if (section === "payments") return <LocalVerification shop={shop} />;
+    return <Analytics invoices={shop.data.invoices} />;
+  if (
+    section === "business" ||
+    section === "payments" ||
+    section === "settlements"
+  ) {
+    const verification = shop.data?.verification;
+    return (
+      <div className="daily business-settings">
+        <h1>Business settings</h1>
+        {verification && shop.can("sales.create") && (
+          <nav className="settings-nav" aria-label="Business settings">
+            <a
+              href="#business"
+              aria-current={section === "business" ? "page" : undefined}
+            >
+              <Settings size={18} />
+              Profile
+            </a>
+            <a
+              href="#payments"
+              aria-current={section === "payments" ? "page" : undefined}
+            >
+              <CreditCard size={18} />
+              {verification.state === "approved"
+                ? "Payments"
+                : "Enable payments"}
+            </a>
+            <a
+              href="#settlements"
+              aria-current={section === "settlements" ? "page" : undefined}
+            >
+              <ReceiptText size={18} />
+              Settlement history
+            </a>
+          </nav>
+        )}
+        {section === "business" ? (
+          <BusinessSettings shop={shop} />
+        ) : section === "payments" ? (
+          <LocalVerification shop={shop} />
+        ) : (
+          <SettlementHistory shop={shop} />
+        )}
+      </div>
+    );
+  }
   if (section === "team") return <Team shop={shop} />;
   return <Stock shop={shop} />;
 }
@@ -1471,7 +1456,7 @@ function Team({ shop }: { shop: Shop }) {
   return (
     <div className="daily">
       <div className="daily-heading">
-        <SectionHeading shop={shop} title="Team" />
+        <SectionHeading title="Team" />
         <Button
           onClick={() => {
             shop.setError("");
@@ -1513,8 +1498,11 @@ function Team({ shop }: { shop: Shop }) {
         {members.map((member) => (
           <div className="management-row" key={member.email}>
             <span className="break-all">
-              {member.email} · {member.role}
-              {member.pending ? " · Pending" : " · Active"}
+              {member.email}
+              <small className="flex gap-3">
+                <span>{member.role}</span>
+                <span>{member.pending ? "Pending" : "Active"}</span>
+              </small>
               {member.pending && member.expires && (
                 <small>
                   Expires{" "}
@@ -1679,10 +1667,7 @@ function Stock({ shop }: { shop: Shop }) {
   return (
     <div className="daily">
       <div className="daily-heading">
-        <SectionHeading
-          shop={shop}
-          title={manage ? "Manage stock" : "Inventory"}
-        />
+        <SectionHeading title={manage ? "Manage stock" : "Inventory"} />
         {manage && (
           <Button onClick={() => edit("")}>
             <Plus />
@@ -1692,12 +1677,16 @@ function Stock({ shop }: { shop: Shop }) {
       </div>
       <section>
         <div className="daily-strip">
-          <strong>
-            {products.length} {products.length === 1 ? "product" : "products"} ·{" "}
-            {products
-              .reduce((n, p) => n + Number(p.quantity ?? 0), 0)
-              .toLocaleString("en-GH", { maximumFractionDigits: 6 })}{" "}
-            units
+          <strong className="flex flex-wrap gap-3">
+            <span>
+              {products.length} {products.length === 1 ? "product" : "products"}
+            </span>
+            <span>
+              {products
+                .reduce((n, p) => n + Number(p.quantity ?? 0), 0)
+                .toLocaleString("en-GH", { maximumFractionDigits: 6 })}{" "}
+              units
+            </span>
           </strong>
           <label className="stock-search">
             <Search size={18} />
@@ -1720,7 +1709,7 @@ function Stock({ shop }: { shop: Shop }) {
                 aria-pressed={level === v}
                 onClick={() => setLevel(v)}
               >
-                {v} ·{" "}
+                {v}
                 {products.filter((p) => v === "All" || state(p) === v).length}
               </Button>
             ))}
@@ -1740,7 +1729,7 @@ function Stock({ shop }: { shop: Shop }) {
                 </span>
                 <div>
                   <strong>{p.name}</strong>
-                  <small>SKU · {p.sku}</small>
+                  <small>SKU {p.sku}</small>
                 </div>
               </div>
               <div>
@@ -1913,9 +1902,9 @@ function Stock({ shop }: { shop: Shop }) {
                   />
                 </label>
                 <p className="work-inset" role="status">
-                  Current stock · {selected?.quantity ?? 0}
+                  Current stock {selected?.quantity ?? 0}
                   <br />
-                  After adjustment ·{" "}
+                  After adjustment{" "}
                   {Number(
                     (Number(selected?.quantity ?? 0) + Number(delta)).toFixed(
                       6,
@@ -1974,8 +1963,8 @@ const methods = [
   ["manual_mobile_money", "Manual MoMo"],
   ["mobile_money", "Online MoMo"],
   ["card", "Card"],
-  ["base", "USDC · Base"],
-  ["stellar", "USDC · Stellar"],
+  ["base", "USDC on Base"],
+  ["stellar", "USDC on Stellar"],
 ];
 function BusinessSettings({ shop }: { shop: Shop }) {
   const data = shop.data!;
@@ -1983,32 +1972,34 @@ function BusinessSettings({ shop }: { shop: Shop }) {
   const [note, setNote] = useState(data.preferences?.note || "");
   const [status, setStatus] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [ended, setEnded] = useState(false);
   return (
-    <div className="daily">
-      <SectionHeading shop={shop} title="Business settings" />
-      <div className="payment-layout">
-        <form
-          className="work-card space-y-4"
-          onChange={() => setStatus("")}
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setStatus("");
-            const fields = Object.fromEntries(new FormData(e.currentTarget));
-            if (
-              await shop.run({ action: "preferences", ...fields, accent, note })
-            )
-              setStatus("Changes saved.");
-          }}
-        >
-          <h2>Business profile</h2>
-          <div className="work-status">
-            <strong>{data.name}</strong>
-            <span>
-              {data.businessKind === "registered"
-                ? "Registered business"
-                : data.businessKind ? "Individual" : "Business type pending"}
-            </span>
-          </div>
+    <div className="payment-layout">
+      <form
+        className="work-card space-y-4"
+        onChange={() => setStatus("")}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setStatus("");
+          const fields = Object.fromEntries(new FormData(e.currentTarget));
+          if (
+            await shop.run({ action: "preferences", ...fields, accent, note })
+          )
+            setStatus("Changes saved.");
+        }}
+      >
+        <h2>Business profile</h2>
+        <div className="work-status">
+          <strong>{data.name}</strong>
+          <span>
+            {data.businessKind === "registered"
+              ? "Registered business"
+              : data.businessKind
+                ? "Individual"
+                : "Business type pending"}
+          </span>
+        </div>
+        <div className="profile-fields">
           <label>
             Business category
             <Input
@@ -2019,7 +2010,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
             />
           </label>
           <label>
-            Default invoice method
+            Default payment method
             <select name="method" defaultValue={data.preferredMethod || "cash"}>
               {methods.map(([value, label]) => (
                 <option key={value} value={value}>
@@ -2028,8 +2019,9 @@ function BusinessSettings({ shop }: { shop: Shop }) {
               ))}
             </select>
           </label>
-          <p className="sub">You can change the method on each invoice.</p>
-          <h2>Checkout branding</h2>
+        </div>
+        <fieldset className="space-y-2">
+          <legend>Checkout colour</legend>
           <div className="daily-controls">
             {["blue", "plum", "green"].map((c) => (
               <Button
@@ -2047,66 +2039,113 @@ function BusinessSettings({ shop }: { shop: Shop }) {
               </Button>
             ))}
           </div>
-          <label>
-            Receipt message
-            <Input
-              maxLength={100}
-              value={note}
-              placeholder="Thank you for your order"
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </label>
-          <Button disabled={shop.busy}>Save changes</Button>
-          {status && <p role="status">{status}</p>}
-          {shop.error && <p role="alert">{shop.error}</p>}
-        </form>
-        <div className="space-y-4">
-          <section className="work-card space-y-4">
-            <h2>Receipt preview</h2>
-            <div className="receipt-sample" data-accent={accent}>
-              <small>{data.name}</small>
-              <strong>Payment received</strong>
-              <p>{note || "Thank you for your order"}</p>
-            </div>
-          </section>
-          <section className="work-card space-y-4">
-            <h2>Account access</h2>
-            <p className="sub">Owner · {data.slug}</p>
-            <p>
-              End other dashboard sessions for this business. This browser stays
-              signed in.
-            </p>
-            <div className="daily-controls">
-              <Button
-                variant="outline"
-                disabled={shop.busy}
-                onClick={async () => {
-                  if (!confirm) return setConfirm(true);
-                  if (await shop.run({ action: "endSessions" }))
-                    setStatus("Other dashboard sessions ended.");
-                  setConfirm(false);
-                }}
-              >
-                {confirm ? "Confirm sign out" : "Sign out other sessions"}
+        </fieldset>
+        <label>
+          Receipt message
+          <Input
+            maxLength={100}
+            value={note}
+            placeholder="Thank you for your order"
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        <Button disabled={shop.busy}>Save changes</Button>
+        {status && <p role="status">{status}</p>}
+        {shop.error && <p role="alert">{shop.error}</p>}
+      </form>
+      <div className="space-y-4">
+        <section className="work-card space-y-4">
+          <h2>Receipt preview</h2>
+          <div className="receipt-sample" data-accent={accent}>
+            <small>{data.name}</small>
+            <strong>Payment received</strong>
+            <p>{note || "Thank you for your order"}</p>
+          </div>
+        </section>
+        <section className="work-card space-y-4 account-access">
+          <h2>Account access</h2>
+          <div className="daily-controls">
+            <Button
+              variant="outline"
+              disabled={shop.busy}
+              onClick={async () => {
+                if (!confirm) {
+                  setEnded(false);
+                  return setConfirm(true);
+                }
+                if (await shop.run({ action: "endSessions" })) setEnded(true);
+                setConfirm(false);
+              }}
+            >
+              {confirm ? "Confirm sign out" : "Sign out other devices"}
+            </Button>
+            {confirm && (
+              <Button variant="outline" onClick={() => setConfirm(false)}>
+                Cancel
               </Button>
-              {confirm && (
-                <Button variant="outline" onClick={() => setConfirm(false)}>
-                  Cancel
-                </Button>
-              )}
-            </div>
+            )}
+          </div>
+          {ended && <p role="status">Signed out other devices.</p>}
+          {connected && shop.can("staff.manage") && (
             <a className="zy-button" data-kind="secondary" href="#team">
               Manage team
             </a>
-          </section>
-        </div>
+          )}
+        </section>
       </div>
     </div>
   );
 }
 
-function SettlementHistory({ shop }: { shop: Shop }) {
+function ReceivingNetworks({ shop }: { shop: Shop }) {
   const [copied, setCopied] = useState("");
+  const data = shop.data!;
+  return (
+    <section className="work-card receiving-networks">
+      <h2>Receiving networks</h2>
+      {(["stellar", "evm"] as const).map((chain) => {
+        const address = data.wallets?.find((w) => w.chain === chain)?.address;
+        return (
+          <div key={chain} className="management-row">
+            <div className="flex items-center gap-3">
+              <Wallet size={19} />
+              <strong>
+                {chain === "stellar" ? "Stellar testnet" : "Base Sepolia"}
+              </strong>
+            </div>
+            {address ? (
+              <details className="wallet-detail">
+                <summary>Wallet details <ChevronDown size={16} /></summary>
+                <p className="break-all">{address}</p>
+                <Button
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(address);
+                      setCopied(address);
+                    } catch {
+                      setCopied("failed");
+                    }
+                  }}
+                >
+                  <Copy />
+                  {copied === address ? "Copied" : "Copy address"}
+                </Button>
+                {copied === "failed" && (
+                  <p role="alert">Select the address to copy it manually.</p>
+                )}
+              </details>
+            ) : (
+              <span className="sub">Awaiting setup</span>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function SettlementHistory({ shop }: { shop: Shop }) {
   const [network, setNetwork] = useState("All");
   const data = shop.data!;
   const paid = data.invoices
@@ -2118,101 +2157,67 @@ function SettlementHistory({ shop }: { shop: Shop }) {
     )
     .sort((a, b) => Date.parse(b.paidAt!) - Date.parse(a.paidAt!));
   return (
-    <>
-      <section className="work-card">
-        <h2>Receiving networks</h2>
-        <p className="sub">
-          Test USDC goes to the network selected on each invoice.
+    <section className="work-card settlements">
+      <div className="daily-heading">
+        <h2>Online payments</h2>
+        <label>
+          <select
+            aria-label="Settlement currency"
+            value={network}
+            onChange={(e) => setNetwork(e.target.value)}
+          >
+            <option value="All">All payments</option>
+            <option>GHS</option>
+            <option value="USDC-Stellar">USDC on Stellar</option>
+            <option value="USDC-Base">USDC on Base</option>
+          </select>
+        </label>
+      </div>
+      {!paid.length && (
+        <p className="daily-empty">
+          {network === "All"
+            ? "No online payments yet."
+            : "No payments in this currency."}
         </p>
-        {(["stellar", "evm"] as const).map((chain) => {
-          const address = data.wallets?.find((w) => w.chain === chain)?.address;
-          return (
-            <div key={chain} className="management-row">
-              <div className="flex items-center gap-3">
-                <Wallet size={19} />
-                <strong>
-                  {chain === "stellar" ? "Stellar testnet" : "Base Sepolia"}
-                </strong>
-              </div>
-              {address ? (
-                <details className="wallet-detail">
-                  <summary>Wallet details</summary>
-                  <p className="break-all">{address}</p>
-                  <Button
-                    variant="outline"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(address);
-                        setCopied(address);
-                      } catch {
-                        setCopied("failed");
-                      }
-                    }}
-                  >
-                    <Copy />
-                    {copied === address ? "Copied" : "Copy address"}
-                  </Button>
-                  {copied === "failed" && (
-                    <p role="alert">Select the address to copy it manually.</p>
-                  )}
-                </details>
-              ) : (
-                <span className="sub">Awaiting setup</span>
-              )}
-            </div>
-          );
-        })}
-      </section>
-      <section className="work-card">
-        <div className="daily-heading">
-          <h2>Settlement history</h2>
-          <label>
-            <select
-              aria-label="Settlement currency"
-              value={network}
-              onChange={(e) => setNetwork(e.target.value)}
-            >
-              <option value="All">All payments</option>
-              <option>GHS</option>
-              <option>USDC-Stellar</option>
-              <option>USDC-Base</option>
-            </select>
-          </label>
-        </div>
-        <p className="sub">
-          Confirmed online receipts. Bank payouts are tracked separately by your
-          provider.
-        </p>
-        {!paid.length && (
-          <p className="daily-empty">No confirmed online payments yet.</p>
-        )}
-        {paid.map((i) => (
-          <div className="management-row" key={i.id}>
-            <div>
-              <strong>{i.title}</strong>
-              <small>
-                {i.paidAt &&
-                  new Date(i.paidAt).toLocaleString("en-GB", {
+      )}
+      {paid.map((i) => (
+        <div className="settlement-row" key={i.id}>
+          <div>
+            <strong>{i.title}</strong>
+            <div className="settlement-meta">
+              {i.paidAt && (
+                <time dateTime={i.paidAt}>
+                  {new Date(i.paidAt).toLocaleString("en-GB", {
                     timeZone: "UTC",
+                    dateStyle: "medium",
+                    timeStyle: "short",
                   })}{" "}
-                GMT · {i.currency}
-              </small>
-              {i.transactionId && (
-                <details>
-                  <summary>Transaction reference</summary>
-                  {i.transactionId}
-                </details>
+                  GMT
+                </time>
               )}
+              <span>
+                {i.currency?.startsWith("USDC-")
+                  ? i.currency.slice(5)
+                  : i.paymentMethod === "card"
+                    ? "Card"
+                    : "MoMo"}
+              </span>
             </div>
-            <strong>
-              {i.paymentMethod === "crypto"
-                ? money(BigInt(i.amount), i.currency!)
-                : "GH₵" + i.amount}
-            </strong>
           </div>
-        ))}
-      </section>
-    </>
+          <strong>
+            {i.paymentMethod === "crypto"
+              ? money(BigInt(i.amount), i.currency!)
+              : "GH₵" + i.amount}
+          </strong>
+          {i.transactionId && (
+            <details>
+              <summary>Reference <ChevronDown size={16} /></summary>
+              <div className="mt-2">{i.transactionId}</div>
+            </details>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -2244,7 +2249,7 @@ function Notifications({
     verification && (filter === "All" || filter === "Verification");
   return (
     <div className="daily">
-      <SectionHeading shop={shop} title="Notifications" />
+      <SectionHeading title="Notifications" />
       <section className="work-card">
         <div className="work-filters-row">
           {[
@@ -2280,7 +2285,7 @@ function Notifications({
               </small>
             </div>
             <a href="#payments" className="zy-button" data-kind="secondary">
-              Payment settings
+              View payment settings
             </a>
           </div>
         )}
@@ -2288,10 +2293,12 @@ function Notifications({
           <div key={n.id} className="management-row">
             <div>
               <strong className={n.kind === "Overdue" ? "work-warning" : ""}>
-                {n.kind} · {n.amount}
+                {n.kind}
+                <span className="ml-3">{n.amount}</span>
               </strong>
               <small>
-                {n.invoice.title} · {n.date.slice(0, 10)}
+                {n.invoice.title}
+                <time className="ml-3">{n.date.slice(0, 10)}</time>
               </small>
             </div>
             <Button variant="outline" onClick={() => openInvoice(n.invoice)}>

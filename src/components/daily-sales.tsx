@@ -104,7 +104,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
   return <div className="daily">
     <div className="daily-heading">
       <div className="work-identity">
-        <div><p>{business} · Ghana time (GMT)</p><h1>Daily sales</h1></div>
+        <h1>Daily sales</h1>
       </div>
       <div className="daily-controls">
         {canReadHistory ? <input type="date" aria-label="Business date" value={day} max={today}
@@ -130,7 +130,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
       <section aria-label="Daily report">
         <div className="daily-strip">
           <span className="daily-state" data-closed={!!report.closedAt}>
-            {report.closedAt ? <><CheckCircle2 size={16}/> Closed · {new Date(report.closedAt).toUTCString()}</> : "Open for reconciliation"}
+            {report.closedAt ? <><CheckCircle2 size={16}/> Closed {new Date(report.closedAt).toUTCString()}</> : "Open"}
           </span>
           <div className="daily-controls">
             <Button variant="outline" onClick={() => download(report, slug)}><Download />Download CSV</Button>
@@ -142,7 +142,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
           {confirmation === day && !report.closedAt &&
             <div className="daily-confirm" role="group" aria-label="Confirm daily close">
               <div><strong>Close sales for {business} on {day}?</strong>
-                <p>This saves a permanent report. Late payments count on the next open day. No funds will move.</p></div>
+                <p>Closing is final. Late payments count on the next open day.</p></div>
               <div className="daily-controls">
                 <Button variant="outline" onClick={() => setConfirmation("")}>Cancel</Button>
                 <Button onClick={closeDay}>Confirm close</Button>
@@ -164,7 +164,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
                 const time = new Date(row.time).toISOString().slice(11,16);
                 return <tr key={row.id}>
                   <td><strong>{titles.get(row.id) || row.method}</strong>
-                    <small title={row.id}>{row.id.length > 16 ? "Ref · " + row.id.slice(-8) : row.id}</small><span className="daily-mobile">{row.method} · {time} GMT</span></td>
+                    <small title={row.id}>{row.id.length > 16 ? "Ref " + row.id.slice(-8) : row.id}</small><span className="daily-mobile">{row.method}<time className="ml-2">{time} GMT</time></span></td>
                   <td>{time}</td><td>{row.method}</td>
                   <td><span className="daily-badge" data-status={row.status}>{row.status}</span></td>
                   <td>{money(decimal(row.amount, row.decimals), row.currency)}</td>
