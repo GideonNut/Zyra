@@ -65,9 +65,9 @@ export async function createShop(pool, deliver, provider, createWallet) {
  array(select jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,'priceMinor',p.price::text,'price',p.price/100.0,'costPrice',case when $7 then p.cost/100.0 end,'quantity',coalesce(sum(b.on_hand),0))
  from zyra.products p left join zyra.inventory_balances b on b.product_id=p.id
  where $4 and p.book_id=$1 group by p.id order by p.name) products,
- array(select jsonb_build_object('id',i.id,'title',i.title,'reference',i.reference,'createdAt',i.created_at,'paidAt',p.confirmed_at,'units',i.amount::text,'method',i.method,
+ array(select jsonb_build_object('id',i.id,'title',i.title,'reference',i.reference,'createdAt',i.created_at,'paidAt',p.confirmed_at,'asset',i.asset,'fee',coalesce(p.fee,0)::text,'decimals',a.decimals,'units',i.amount::text,'method',i.method,
  'items',array(select jsonb_build_object('id',l.product_id,'name',l.name,'price',l.unit_price/100.0,'quantity',l.quantity,'costPrice',case when $7 then l.unit_cost/100.0 end) from zyra.invoice_items l where l.invoice_id=i.id order by l.position))
- from zyra.invoices i left join zyra.payments p on p.invoice_id=i.id and p.state='confirmed'
+ from zyra.invoices i join zyra.assets a on a.book_id=i.book_id and a.code=i.asset left join zyra.payments p on p.invoice_id=i.id and p.state='confirmed'
  where $5 and i.book_id=$1 order by i.created_at desc) invoices,
  array(select jsonb_build_object('closedAt',closed_at,'snapshot',snapshot) from zyra.daily_closures where $6 and book_id=$1 order by day desc) closures`,
       [
@@ -87,31 +87,27 @@ export async function createShop(pool, deliver, provider, createWallet) {
         id: i.reference,
         time: i.paidAt || i.createdAt,
         amount: i.units,
-        fee: "0",
-        decimals: 2,
-        currency: "GHS",
+        fee: i.fee,
+        decimals: i.decimals,
+        currency: i.asset,
         status: i.paidAt ? "paid" : "unpaid",
-        method: i.method === "cash" ? "Cash" : "Manual MoMo",
+        method: {
+          cash: "Cash",
+          manual_mobile_money: "Manual MoMo",
+          card: "Card",
+          mobile_money: "Mobile money",
+          crypto: "USDC",
+        }[i.method],
       }));
       const byId = new Map(entries.map((row) => [row.id, row]));
       const closed = data.closures.map(({ closedAt, snapshot: s }) => {
-        const gross = decimal(s.gross.GHS, 2);
-        return {
-          day: s.day,
-          closedAt,
-          rows: s.references.map((id) => byId.get(id)),
-          totals: s.count
-            ? [
-                {
-                  currency: "GHS",
-                  gross,
-                  net: gross,
-                  fees: "0",
-                  count: s.count,
-                },
-              ]
-            : [],
-        };
+        const rows = s.references.map((id) => byId.get(id));
+        const totals = dailyReport(
+          s.day,
+          rows.map((row) => ({ ...row, time: s.day })),
+          [],
+        ).totals;
+        return { day: s.day, closedAt, rows, totals };
       });
       return {
         canClose: has("shifts.close"),
@@ -143,16 +139,31 @@ export async function createShop(pool, deliver, provider, createWallet) {
         role === "owner" ? (data.kyc ?? { state: "new", id: null }) : undefined,
       products: data.products,
       invoices: data.invoices.map(({ units, items, method, ...i }) => {
-        const amount = decimal(units, 2);
+        const amount = decimal(units, i.decimals);
+        const crypto = method === "crypto";
+        const online = crypto || method === "card" || method === "mobile_money";
         return {
           ...i,
-          amount,
-          currency: "GHS",
-          paymentMethod: method === "cash" ? "cash" : "mobile_money",
+          amount: crypto ? units : amount,
+          currency: i.asset,
+          ...(online ? { checkoutPath: "/checkout/" + i.reference } : {}),
+          ...(crypto
+            ? {
+                destinationToken: {
+                  symbol: "USDC",
+                  decimals: i.decimals,
+                  name: i.asset,
+                  chainId: i.asset === "USDC-Base" ? 84532 : 0,
+                  address: "",
+                },
+              }
+            : {}),
+          paymentMethod:
+            method === "manual_mobile_money" ? "mobile_money" : method,
           status: i.paidAt ? "Paid" : "Unpaid",
           metadata: {
             original_amount: Number(amount),
-            original_currency: "GHS",
+            original_currency: i.asset,
             selectedItems: items,
           },
         };

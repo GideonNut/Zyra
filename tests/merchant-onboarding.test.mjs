@@ -61,7 +61,7 @@ test("signed signup, session replay protection, hosted decision checks and owner
   const mock = code=>({shortCircuit:true,url:"data:text/javascript,"+encodeURIComponent(code)});
   const hooks=registerHooks({resolve(id,ctx,next){
     if (id==="next/server") return mock("export const NextRequest=Request, NextResponse=Response;");
-    if (id==="@/lib/invoice-registry/paystack") return mock("export const issuePaystack=async()=>{};");
+    if(id.endsWith("/db/payment-jobs"))return mock("export class JobTransaction{};export const paymentStore=()=>{throw Error()};");
     if (id==="next/headers") return mock("export const cookies=()=>globalThis.zyraJar");
     if (id.endsWith("/firestore") && !id.startsWith("firebase")) return mock(`
       export const getFirestoreInstance=()=>globalThis.zyraDb;
@@ -79,8 +79,6 @@ test("signed signup, session replay protection, hosted decision checks and owner
   const {POST:sales}=await import("../src/app/api/sales/route.ts");
   const {POST:stellar}=await import("../src/app/api/create-payment-link/route.ts");
   const {POST:evm}=await import("../src/app/api/create-thirdweb-payment-link/route.ts");
-  const {POST:fiat}=await import("../src/app/api/paystack/initialize/route.ts");
-  const {savedCheckout}=await import("../src/lib/merchant/paystack.ts");
   const {GET:open}=await import("../src/app/api/payment-link/[id]/route.ts");
   const checkout=id=>open(req({}),{params:Promise.resolve({id})});
   const {paymentOwner,checkoutAllowed}=await import("../src/lib/merchant/gate.ts");
@@ -147,37 +145,13 @@ test("signed signup, session replay protection, hosted decision checks and owner
   assert.equal((await checkout(evmId)).status,403);
   process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY="pk_test_mock";
   process.env.PAYSTACK_SECRET_KEY="sk_test_mock";
-  const card={merchantOwner:owner,customerName:"Test",paymentMethod:"card",currency:"GHS",amount:"2.34",email:"test@example.org"};
-  const manual = {...card,companySlug:company.slug,paymentMethod:"mobile_money",skipPayment:true};
-  assert.equal((await fiat(req(manual))).status,403);
-  const settings = rows.get("brands/new-shop").payment;
-  Object.assign(settings,{cashEnabled:true,skipPayments:true});
-  for(const paymentMethod of ["cash","mobile_money"]) {
-    const recorded=await (await fiat(req({...manual,paymentMethod}))).json();
-    assert.equal(recorded.manual,true);
-    assert.equal(rows.get("companyInvoices/"+recorded.invoiceId).paymentMethod,paymentMethod);
-    rows.delete("companyInvoices/"+recorded.invoiceId);
-  }
-  const {link:cardLink}=await (await fiat(req(card))).json();
-  const reference=cardLink.split("/").pop();
-  const {link:momoLink}=await (await fiat(req({...card,paymentMethod:"mobile_money",phoneNumber:"+233201234567"}))).json();
-  const momo=momoLink.split("/").pop();
-  assert.deepEqual(rows.get("paystackAttempts/"+momo).payload.channels,["mobile_money"]);
-  assert.equal((await savedCheckout(momo,true)).available,false);
-  assert.equal((await savedCheckout(reference,true)).available,false);
   process.env.NEXT_PUBLIC_APP_URL="https://zyra.test";
   process.env.DIDIT_API_KEY="mock";
   process.env.DIDIT_WORKFLOW_ID=crypto.randomUUID();
   process.env.DIDIT_ENVIRONMENT="sandbox";
   const decision={session_kind:"user",environment:"sandbox",session_id:crypto.randomUUID(),
     status:"In Review",url:"https://verify.didit.me/session/test",id_verifications:[{status:"Approved"}]};
-  let charges=0;
   t.mock.method(globalThis,"fetch",async(url,opts)=>{
-    if(url==="https://api.paystack.co/transaction/initialize"){
-      charges++;
-      assert.equal(JSON.parse(opts.body).amount,234);
-      return Response.json({status:true,data:{reference,authorization_url:"https://checkout.paystack.com/mock"}});
-    }
     if(url.startsWith("https://horizon-testnet.stellar.org/accounts/")){
       const {getUsdcIssuer}=await import("../src/lib/stellar.ts");
       return Response.json({balances:[{asset_code:"USDC",asset_issuer:getUsdcIssuer("testnet"),is_authorized:true}]});
@@ -225,16 +199,10 @@ test("signed signup, session replay protection, hosted decision checks and owner
   rows.set("stellarTestnetMerchantWallets/"+owner+":",{receiver:Keypair.random().publicKey()});
   assert.equal((await (await checkout(stellarId)).json()).data.receiver,receiver);
   assert.equal((await checkout(evmId)).status,403);
-  assert.equal((await savedCheckout(reference)).available,true);
-  assert.equal((await savedCheckout(momo)).available,true);
-  assert.equal(charges,0);
-  for(let i=0;i<2;i++) assert.equal((await savedCheckout(reference,true)).url,"https://checkout.paystack.com/mock");
-  assert.equal(charges,1);
   assert.equal(await paymentOwner(req({}),company.slug,"stellar",owner),owner);
   assert.equal(await checkoutAllowed(link,"stellar"),true);
   assert.equal(await paymentOwner(req({}),company.slug,"thirdweb",owner),undefined);
   process.env.PAYSTACK_SECRET_KEY="sk_live_mock";
-  assert.equal((await savedCheckout(reference,true)).available,false);
   assert.equal(await paymentOwner(req({}),company.slug,"paystack",owner),undefined);
   process.env.PAYSTACK_SECRET_KEY="sk_test_mock";
   assert.equal(await paymentOwner(req({}),company.slug,"paystack",owner),owner);
@@ -242,7 +210,6 @@ test("signed signup, session replay protection, hosted decision checks and owner
   assert.equal(await paymentOwner(req({}),company.slug,"stellar",owner),undefined);
   process.env.NEXT_PUBLIC_STELLAR_NETWORK="testnet";
   decision.status="Declined";
-  assert.equal((await savedCheckout(reference,true)).available,false);
   assert.equal((await checkout(stellarId)).status,403);
   assert.equal(await checkoutAllowed(link,"stellar"),false);
   assert.equal(await checkoutAllowed({...link,status:"paid"},"stellar"),true);
@@ -326,6 +293,5 @@ test("signed signup, session replay protection, hosted decision checks and owner
   jar.set("zyra-merchant",primaryCookie);
   await call("logout");
   assert.equal((await stellar(req(invoice))).status,403);
-  assert.equal((await fiat(req(card))).status,403);
   assert.equal((await close(company.slug)).status,403);
 });

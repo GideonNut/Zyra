@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import type { Firestore } from "firebase-admin/firestore";
+import type { JobStore } from "../db/payment-jobs";
 
 export function authorized(header: string | null, secret: string | undefined) {
   if (!secret?.trim() || !header) return false;
@@ -10,7 +10,7 @@ export function authorized(header: string | null, secret: string | undefined) {
 
 // The lease outlives Vercel's 60s function limit. A killed process needs no cleanup.
 export async function runWithLease(
-  db: Firestore, name: string, run: (deadline: number, cursor?: string) => Promise<string | void>,
+  db: JobStore, name: string, run: (deadline: number, cursor?: string) => Promise<string | void>,
   scoped = false,
 ) {
   const ref = db.collection("paymentWorkerLeases").doc(name);

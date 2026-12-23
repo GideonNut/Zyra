@@ -16,11 +16,11 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 
-const hosted = process.env.NEXT_PUBLIC_ZYRA_NEON_TEST === "1";
-export const localShop =
-  hosted ||
-  (process.env.NODE_ENV === "development" &&
-    process.env.NEXT_PUBLIC_ZYRA_LOCAL_SHOP === "1");
+const hosted = !(
+  process.env.NODE_ENV === "development" &&
+  process.env.NEXT_PUBLIC_ZYRA_LOCAL_SHOP === "1"
+);
+export const localShop = true;
 const connected =
   hosted || (localShop && process.env.NEXT_PUBLIC_LOCAL_PROVIDERS === "1");
 type Product = InventoryItem & { sku: string; priceMinor: string };
@@ -96,6 +96,54 @@ export function useLocalShop() {
       });
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    if (!hosted || !data || busy) return;
+    const refs = data.invoices
+      .filter((i) => i.checkoutPath && i.status === "Unpaid")
+      .map((i) => i.reference);
+    if (!refs.length) return;
+    let stopped = false,
+      index = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        if (document.visibilityState !== "hidden") {
+          const batch = refs.slice(index, index + 10);
+          index = index + 10 >= refs.length ? 0 : index + 10;
+          await fetch("/api/payments/resume", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refs: batch, watch: batch }),
+          });
+          const res = await fetch("/api/sandbox", { cache: "no-store" });
+          if (stopped) return;
+          if (res.status === 401 || res.status === 403) {
+            location.reload();
+            return;
+          }
+          if (res.ok) {
+            const next: Snapshot = await res.json();
+            if (
+              !stopped &&
+              next.session === data?.session &&
+              next.invoices.some(
+                (i) => refs.includes(i.reference) && i.status === "Paid",
+              )
+            )
+              setData(next);
+          }
+        }
+      } catch {
+        /* Retry after a transient network failure. */
+      }
+      if (!stopped) timer = setTimeout(refresh, 20000);
+    }
+    void refresh();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [data, busy]);
   async function run(command: { action: string; [field: string]: unknown }) {
     if (!localShop || busy || !data) return false;
     setBusy(true);
@@ -454,7 +502,7 @@ function LocalVerification({ shop }: { shop: Shop }) {
         <p>
           {state === "approved"
             ? setup === "ready"
-              ? "Test payment accounts ready. Online checkout is still offline."
+              ? "Test payment accounts ready. Use test funds only."
               : setup === "failed"
                 ? "Identity approved. Payment setup failed. Check status to retry."
                 : setup === "unconfigured"
@@ -783,9 +831,9 @@ function CodeLogin() {
     </main>
   );
 }
-function minor(value: string) {
+function minor(value: string, decimals = 2) {
   const [whole, fraction = ""] = value.split(".");
-  return BigInt(whole + fraction.padEnd(2, "0")).toString();
+  return BigInt(whole + fraction.padEnd(decimals, "0")).toString();
 }
 function Fields({ products }: { products: Product[] }) {
   return (
@@ -826,7 +874,7 @@ export function LocalTools({ shop }: { shop: Shop }) {
         </label>
       )}
       <p className="font-semibold">
-        Test shop · {shop.data?.role} · Simulated payments
+        Test shop · {shop.data?.role} · Test payments only
       </p>
       <div className="flex flex-wrap gap-3 items-center">
         <Button
@@ -1049,6 +1097,8 @@ export function LocalTools({ shop }: { shop: Shop }) {
 }
 
 export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
+  const [method, setMethod] = useState("cash");
+  const cryptoPayment = method === "base" || method === "stellar";
   const products = shop.data?.products ?? [];
   const [lines, setLines] = useState(() =>
     products.length ? [{ sku: products[0].sku, quantity: "1" }] : [],
@@ -1067,16 +1117,21 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
       onSubmit={async (e) => {
         e.preventDefault();
         const fields = new FormData(e.currentTarget);
-        const amountMinor = lines.length
-          ? amount.toString()
-          : minor(String(fields.get("amount")));
+        const amountMinor =
+          !cryptoPayment && lines.length
+            ? amount.toString()
+            : minor(
+                String(fields.get("amount")),
+                method === "stellar" ? 7 : method === "base" ? 6 : 2,
+              );
         if (
           await shop.run({
             action: "invoice",
             title: fields.get("title"),
-            method: fields.get("method"),
+            method: cryptoPayment ? "crypto" : method,
+            ...(cryptoPayment ? { network: method } : {}),
             amountMinor,
-            items: lines,
+            items: cryptoPayment ? [] : lines,
           })
         )
           done();
@@ -1086,56 +1141,57 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
         Invoice title
         <Input name="title" required />
       </label>
-      {lines.map((line, index) => (
-        <div className="grid gap-2" key={index}>
-          <label>
-            Product {index + 1}
-            <select
-              className={selectStyle}
-              value={line.sku}
-              onChange={(e) =>
-                setLines(
-                  lines.map((l, n) =>
-                    n === index ? { ...l, sku: e.target.value } : l,
-                  ),
-                )
-              }
-            >
-              <Fields
-                products={products.filter(
-                  (p) => p.sku === line.sku || available.includes(p),
-                )}
-              />
-            </select>
-          </label>
-          <div className="flex items-end gap-2">
+      {!cryptoPayment &&
+        lines.map((line, index) => (
+          <div className="grid gap-2" key={index}>
             <label>
-              Quantity
-              <Input
-                value={line.quantity}
+              Product {index + 1}
+              <select
+                className={selectStyle}
+                value={line.sku}
                 onChange={(e) =>
                   setLines(
                     lines.map((l, n) =>
-                      n === index ? { ...l, quantity: e.target.value } : l,
+                      n === index ? { ...l, sku: e.target.value } : l,
                     ),
                   )
                 }
-                required
-                inputMode="numeric"
-                pattern="[1-9][0-9]{0,11}"
-              />
+              >
+                <Fields
+                  products={products.filter(
+                    (p) => p.sku === line.sku || available.includes(p),
+                  )}
+                />
+              </select>
             </label>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setLines(lines.filter((_, n) => n !== index))}
-            >
-              Remove
-            </Button>
+            <div className="flex items-end gap-2">
+              <label>
+                Quantity
+                <Input
+                  value={line.quantity}
+                  onChange={(e) =>
+                    setLines(
+                      lines.map((l, n) =>
+                        n === index ? { ...l, quantity: e.target.value } : l,
+                      ),
+                    )
+                  }
+                  required
+                  inputMode="numeric"
+                  pattern="[1-9][0-9]{0,11}"
+                />
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLines(lines.filter((_, n) => n !== index))}
+              >
+                Remove
+              </Button>
+            </div>
           </div>
-        </div>
-      ))}
-      {available.length > 0 && lines.length < 100 && (
+        ))}
+      {!cryptoPayment && available.length > 0 && lines.length < 100 && (
         <Button
           type="button"
           variant="outline"
@@ -1146,7 +1202,7 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
           Add product
         </Button>
       )}
-      {lines.length ? (
+      {!cryptoPayment && lines.length ? (
         <div className="flex justify-between items-center">
           <strong>
             Total GH₵{String(amount / BigInt(100))}.
@@ -1158,20 +1214,33 @@ export function LocalInvoice({ shop, done }: { shop: Shop; done: () => void }) {
         </div>
       ) : (
         <label>
-          Amount (GHS)
+          Amount ({cryptoPayment ? "USDC" : "GHS"})
           <Input
             name="amount"
             inputMode="decimal"
             required
-            pattern="[0-9]+([.][0-9]{1,2})?"
+            pattern={
+              cryptoPayment
+                ? "[0-9]+([.][0-9]{1,6})?"
+                : "[0-9]+([.][0-9]{1,2})?"
+            }
           />
         </label>
       )}
       <label>
         Payment method
-        <select name="method" className={selectStyle}>
+        <select
+          value={method}
+          onChange={(e) => setMethod(e.target.value)}
+          name="method"
+          className={selectStyle}
+        >
           <option value="cash">Cash</option>
           <option value="manual_mobile_money">Manual MoMo</option>
+          <option value="mobile_money">Mobile money · online</option>
+          <option value="card">Card · online</option>
+          <option value="stellar">USDC · receive on Stellar testnet</option>
+          <option value="base">USDC · receive on Base Sepolia</option>
         </select>
       </label>
       {shop.error && <p role="alert">{shop.error}</p>}

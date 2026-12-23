@@ -1,5 +1,5 @@
 import { Account, Contract, Keypair, Networks, rpc, TransactionBuilder, xdr, scValToNative } from "@stellar/stellar-sdk";
-import type { DocumentSnapshot } from "firebase-admin/firestore";
+import type {JobSnapshot as DocumentSnapshot} from "../../db/payment-jobs";
 import { contractId, digest, enabled, queue, registryId } from "./queue";
 
 const server = new rpc.Server("https://soroban-testnet.stellar.org");
@@ -70,8 +70,8 @@ async function reconcile(doc: DocumentSnapshot, deadline: number, verifyOnly = f
 export async function drainRegistry(deadline: number, references?: string[]) {
   if (!enabled()) return;
   const docs = references
-    ? await queue().firestore.getAll(...references.map(ref => queue().doc(registryId(ref))))
-    : (await queue().where("due", "<=", Date.now()).orderBy("due").limit(10).get()).docs;
+    ? await queue().store.getAll(...references.map(ref => queue().doc(registryId(ref))))
+    : await queue().store.ready(queue().id);
   for (const doc of docs) {
     if (!doc.exists || !(doc.get("due") <= Date.now())) continue;
     if (Date.now() >= deadline) break;

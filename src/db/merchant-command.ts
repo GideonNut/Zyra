@@ -25,13 +25,28 @@ export const command = z.discriminatedUnion("action", [
       .refine((v) => Number(v) !== 0),
     reason: title,
   }),
-  z.strictObject({
-    action: z.literal("invoice"),
-    title,
-    method: z.enum(["cash", "manual_mobile_money"]),
-    amountMinor: minor,
-    items: z.array(z.strictObject({ sku, quantity })).max(100),
-  }),
+  z
+    .strictObject({
+      action: z.literal("invoice"),
+      title,
+      method: z.enum([
+        "cash",
+        "manual_mobile_money",
+        "mobile_money",
+        "card",
+        "crypto",
+      ]),
+      network: z.enum(["stellar", "base"]).optional(),
+      amountMinor: minor,
+      items: z.array(z.strictObject({ sku, quantity })).max(100),
+    })
+    .refine((i) =>
+      i.method === "crypto"
+        ? !!i.network &&
+          !i.items.length &&
+          (i.network !== "stellar" || i.amountMinor.endsWith("0"))
+        : !i.network,
+    ),
   z.strictObject({ action: z.literal("record"), invoiceId: z.uuid() }),
   z.strictObject({ action: z.literal("close"), day: z.iso.date() }),
 ]);

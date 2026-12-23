@@ -27,7 +27,7 @@ const tables = [
 const signature = (t) =>
   `select encode(sha256(convert_to(coalesce(string_agg(to_jsonb(r)::text, '|' order by to_jsonb(r)::text collate "C"),''),'UTF8')),'hex') hash from zyra.${t} r`;
 export async function target() {
-  assert(process.env.NEON_BRANCH_ID === id && migrations.length === 16);
+  assert(process.env.NEON_BRANCH_ID === id && migrations.length === 18);
   const url = new URL(process.env.DATABASE_URL_UNPOOLED);
   assert(
     url.hostname.endsWith(".neon.tech") && !url.hostname.includes("-pooler."),

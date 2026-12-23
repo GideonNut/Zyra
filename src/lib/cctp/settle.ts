@@ -32,7 +32,7 @@ export async function preflight(order: Order) {
   baseUnits(order.amount);
   const { server, signer } = relayer();
   const [destination, fees, chain, account] = await Promise.all([
-    read(`${getHorizonUrl(network)}/accounts/${order.receiver}`),
+    order.receiver.startsWith("C") ? server.getContractData(order.receiver,xdr.ScVal.scvLedgerKeyContractInstance()).then(()=>null) : read(`${getHorizonUrl(network)}/accounts/${order.receiver}`),
     read(`${iris}/v2/burn/USDC/fees/${SOURCE}/${DESTINATION}`),
     server.getNetwork(),
     read(`${getHorizonUrl(network)}/accounts/${signer.publicKey()}`),
@@ -41,9 +41,9 @@ export async function preflight(order: Order) {
   if (chain.passphrase !== getNetworkPassphrase(network)) throw new Error("Stellar network mismatch");
   const native = account.balances.find((b: {asset_type: string}) => b.asset_type === "native");
   if (!native || Number(native.balance) < 2) throw new Error("Relayer needs XLM");
-  const line: Balance | undefined = destination.balances.find((b: Balance) =>
+  const line: Balance | undefined = destination?.balances.find((b: Balance) =>
     b.asset_code === "USDC" && b.asset_issuer === getUsdcIssuer(network));
-  if (!line?.is_authorized || units(line.limit) - units(line.balance) - units(line.buying_liabilities) < BigInt(order.amount)) {
+  if (destination && (!line?.is_authorized || units(line.limit) - units(line.balance) - units(line.buying_liabilities) < BigInt(order.amount))) {
     throw new Error("Recipient needs a USDC trustline with sufficient capacity");
   }
   if (!fees.some((f: {finalityThreshold: number; minimumFee: number}) =>

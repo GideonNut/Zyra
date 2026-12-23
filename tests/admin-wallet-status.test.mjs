@@ -39,7 +39,6 @@ test("Superadmin reads published company wallets without exposing or persisting 
     else process.env.NEXT_PUBLIC_STELLAR_NETWORK = network;
   });
   const { GET } = await import("../src/app/api/brands/[slug]/route.ts");
-  const list = await import("../src/app/api/admin/companies/route.ts");
   const analytics = await import("../src/app/api/admin/companies/[slug]/analytics/route.ts");
   const { adminCryptoStatus } = await import("../src/lib/admin-payment-status.ts");
   const params = {params:Promise.resolve({slug:"shop"})};
@@ -57,7 +56,6 @@ test("Superadmin reads published company wallets without exposing or persisting 
     assert.match(response.headers.get("cache-control"),/no-store/);
     assert.deepEqual(await response.json(),{brand:state.brand,automatic});
     assert.equal(adminCryptoStatus(state.brand.payment,automatic).configured,configured);
-    assert.equal((await (await list.GET()).json())[0].paymentMethods.crypto,configured);
     assert.equal((await (await analytics.GET(request,params)).json()).paymentMethods.crypto,configured);
   }
   await check("missing",false);

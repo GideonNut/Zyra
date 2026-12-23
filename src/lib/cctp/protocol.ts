@@ -21,7 +21,7 @@ export function baseUnits(stroops: string) {
 }
 
 export function hook(receiver: string, invoice: string) {
-  if (!StrKey.isValidEd25519PublicKey(receiver)) throw new Error("Invalid Stellar recipient.");
+  if (!StrKey.isValidEd25519PublicKey(receiver) && !StrKey.isValidContract(receiver)) throw new Error("Invalid Stellar recipient.");
   // Reserved bytes and version stay zero. The invoice tag follows the strkey.
   const header = Buffer.alloc(32);
   header.writeUInt32BE(receiver.length, 28);

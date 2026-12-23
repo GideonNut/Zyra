@@ -55,7 +55,7 @@ function Sales() {
   }
   return <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
     <Link className="text-sm underline" href={slug ? "/c/" + slug : "/"}>Back to dashboard</Link>
-    <div><p className="text-sm text-muted-foreground">{localShop ? result?.name || "Local test shop" : slug || "Personal"} · Ghana time (GMT)</p>
+    <div><p className="text-sm text-muted-foreground">{localShop ? result?.name || "Test shop" : slug || "Personal"} · Ghana time (GMT)</p>
       <h1 className="text-3xl font-semibold">Daily sales</h1></div>
     <div className="flex flex-wrap items-end gap-3">
       <label className="text-sm">Business date<input type="date" className="block rounded-md border bg-background p-2"

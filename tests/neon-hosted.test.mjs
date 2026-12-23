@@ -19,8 +19,8 @@ const env = {
   ZYRA_PROFILE_KEY: randomBytes(32).toString("hex"),
 };
 const request = new Request(env.BETTER_AUTH_URL + "/api/sandbox");
-test("Next.js endpoint stays off by default and declines test backdoors", async () => {
-  assert.equal((await GET(request)).status, 404);
+test("Next.js endpoint fails closed without configuration and declines test backdoors", async () => {
+  assert.equal((await GET(request)).status, 503);
   for (const action of ["review", "login"]) {
     const res = await POST(
       new Request(request.url + "/" + action, { method: "POST" }),
@@ -133,8 +133,6 @@ test("Next handler uses secure cookies, open email registration and PostgreSQL t
   process.env = {
     ...original,
     ...env,
-    ZYRA_NEON_TEST: "1",
-    NEXT_PUBLIC_ZYRA_NEON_TEST: "1",
     DATABASE_URL: "postgres://localhost:1/unused",
     DIDIT_ENVIRONMENT: "sandbox",
     DIDIT_API_KEY: "test",

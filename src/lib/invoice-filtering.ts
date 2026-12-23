@@ -1,6 +1,7 @@
 import { FilterState } from "@/components/ui/advanced-filter";
 
 export interface Invoice {
+  checkoutPath?: string;
   id: string;
   title: string;
   description?: string;

@@ -43,6 +43,8 @@ const STATUS_OPTIONS = [
 
 const PAYMENT_METHOD_OPTIONS = [
   { value: "mobile_money", label: "Mobile Money", icon: "📱" },
+  { value: "card", label: "Card", icon: "💳" },
+  { value: "cash", label: "Cash", icon: "💵" },
   { value: "crypto", label: "Crypto", icon: "₿" },
 ];
 

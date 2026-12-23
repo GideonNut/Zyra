@@ -44,7 +44,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { WalletManagement } from "@/components/wallet-management";
 import { EmailManager } from "@/components/email-manager";
 
-const neonTest = process.env.NEXT_PUBLIC_ZYRA_NEON_TEST === "1";
+const overviewOnly = true;
 interface Company {
   paid?: number;
   ghs?: string;
@@ -195,10 +195,10 @@ export default function MasterAdminPage() {
         return;
       }
       setIsAuthenticated(true);
-      if (!neonTest) void loadGlobalSettings();
+      if (!overviewOnly) void loadGlobalSettings();
       const companiesData = await companiesRes.json();
       setCompanies(companiesData);
-      if (neonTest) return;
+      if (overviewOnly) return;
 
       // Load dashboard stats
       const statsRes = await fetch('/api/admin/stats');
@@ -371,7 +371,7 @@ export default function MasterAdminPage() {
     );
   }
 
-  if (neonTest) return (
+  if (overviewOnly) return (
     <main className="mx-auto max-w-5xl p-6 space-y-5">
       <header className="flex justify-between gap-3">
         <h1 className="text-2xl font-semibold">Businesses</h1>

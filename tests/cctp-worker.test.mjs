@@ -16,7 +16,7 @@ test("daily scan recovers a late demo burn, waits for Circle, then records one c
   const query = { where: () => query, orderBy: () => query, limit: () => query, doc,
     get: async () => ({ docs: [doc()], size: 1 }) };
   const db = {
-    collection: () => query, getAll: async () => [doc()],
+    collection: () => query, ready: async () => [doc()], getAll: async () => [doc()],
     runTransaction: async fn => fn({
       get: async () => doc(), update: (_, patch) => Object.assign(row, patch),
       set: (_, data) => { row = { ...data }; },
@@ -32,7 +32,7 @@ test("daily scan recovers a late demo burn, waits for Circle, then records one c
   globalThis.workerFixture = { db, plan, server, proofs, prepare: () => attest ? { hash: () => Buffer.from(mint, "hex") } : null };
   const mocks = {
     "./burn": "export const burnPlan = async () => f.plan",
-    "../firestore": "export const getFirestoreInstance = () => f.db, COLLECTIONS = {}",
+    "../../db/payment-jobs": "export const paymentStore = () => f.db",
     "../invoice-registry/queue": "export const cryptoTerms = () => {}, stage = (_, terms, tx) => f.proofs.push([terms.reference, tx])",
     "./settle": "export const relayer = () => ({ server: f.server }), prepareMint = f.prepare",
   };

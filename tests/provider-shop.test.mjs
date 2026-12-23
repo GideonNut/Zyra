@@ -1,3 +1,4 @@
+import {onlineFixture} from "./online-fixture.mjs";
 import { stagingWallets } from "../scripts/sandbox/crossmint.mjs";
 import { StrKey } from "@stellar/stellar-sdk";
 import test from "node:test";
@@ -169,6 +170,7 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
     0,
   );
   assert.equal(calls.length, 0);
+  const settle = !remote && await onlineFixture(t,pool,run);
   await run({ action: "startKyc", previous: null }, 400);
   const pending = await run({
     action: "startKyc",
@@ -220,6 +222,7 @@ test("Better Auth OTP, owner registration and Didit sandbox", async (t) => {
     assert.deepEqual(calls, ["evm", "stellar", "stellar"]);
     assert.equal(keys[1], keys[2]);
     assert.notEqual(keys[1], keys[0]);
+    await settle();
     overrides = { status: "Expired" };
     assert.equal((await run(refresh)).walletSetup, undefined);
     assert.equal((await call("")).approved, false);

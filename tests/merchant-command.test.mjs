@@ -15,7 +15,7 @@ test("strict inputs exclude extra authority, floats and excessive precision", ()
     { ...adjust, delta: "0" },
     { ...product, priceMinor: 1.2 },
     { ...invoice, amountMinor: "1.25" },
-    { ...invoice, method: "card" },
+    { ...invoice, method: "card", receiver:"untrusted" },
     { ...invoice, owner: "me" },
     { ...invoice, items: [{ sku: "x", quantity: "0.0000001" }] },
   ])

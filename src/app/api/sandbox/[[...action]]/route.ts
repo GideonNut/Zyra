@@ -38,8 +38,6 @@ let pending: ReturnType<typeof initialize> | undefined;
 async function handler(request: Request) {
   const path = new URL(request.url).pathname;
   if (
-    process.env.NEXT_PUBLIC_ZYRA_NEON_TEST !== "1" ||
-    process.env.ZYRA_NEON_TEST !== "1" ||
     !/^\/api\/sandbox(?:\/(send|verify|resume|signup|logout|link))?$/.test(path)
   )
     return new Response(null, { status: 404 });

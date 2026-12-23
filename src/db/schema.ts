@@ -685,6 +685,7 @@ export const invoices = z.table(
     currency(t),
     unique().on(t.bookId, t.reference),
     unique().on(t.bookId, t.asset, t.id),
+    index("checkout_reference").on(t.reference),
     index("sales_by_date").on(t.bookId, t.createdAt),
   ],
 );
@@ -1307,13 +1308,36 @@ export const merchantSessions = z.table(
 );
 
 // Review projections never participate in ownership, authorization or ledger queries.
-export const migrationReview = z.table("migration_review", {
-  sourcePath: label("source_path").primaryKey(),
-  reason: label("reason"),
-  readAt: time("read_at").notNull(),
-  projection: jsonb("projection").notNull(),
-  digest: label("digest"),
-}, t => [check("review_digest",sql`length(${t.digest})=64`)]);
+export const migrationReview = z.table(
+  "migration_review",
+  {
+    sourcePath: label("source_path").primaryKey(),
+    reason: label("reason"),
+    readAt: time("read_at").notNull(),
+    projection: jsonb("projection").notNull(),
+    digest: label("digest"),
+  },
+  (t) => [check("review_digest", sql`length(${t.digest})=64`)],
+);
 export const reservedHandles = z.table("reserved_handles", {
   slug: label("slug").primaryKey(),
 });
+
+// Durable work only. Balances and confirmed receipts live in the ledger.
+export const paymentJobs = z.table(
+  "payment_jobs",
+  {
+    queue: label("queue"),
+    key: label("key"),
+    version: integer("version").notNull().default(1),
+    payload: metadata("payload"),
+    due: time("due"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.queue, t.key] }),
+    index("payment_jobs_ready").on(t.queue, t.due, t.key),
+    index("payment_jobs_cursor")
+      .on(t.queue, t.key)
+      .where(sql`due is not null`),
+  ],
+);

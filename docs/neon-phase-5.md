@@ -1,16 +1,16 @@
 # Neon import and hosted test mode
 
-The production Neon branch contains the Drizzle schema, Better Auth tables and a point-in-time import into test books. The existing Vercel build uses its original storage until explicitly configured. Git deployment alone never runs a migration, enables this mode or copies environment secrets.
+The production Neon branch contains the Drizzle schema, Better Auth tables and a point-in-time import into test books. Neon is the default. Git deployment does not run migrations or copy environment secrets.
 
 ## Reconciliation
 
 Use Node 24 with local private configuration. Run `node --env-file=.env.local --import tsx scripts/migration/production.mjs` and then the equivalent command for `scripts/migration/paint.mjs`. With the imported schema present these commands read and verify the source projections, migration hashes and operator-confirmed assignment. They never write to Firestore. On an empty target, the initial scripts require PG_BIN with PostgreSQL 17 and default to a rollback. The explicit apply path is pinned to the existing project branch. A changed snapshot requires separate delta reconciliation.
 
-The operator-confirmed store shares the existing verified owner. Its migration review rows remain historical evidence. They are never included in sales or balance queries. The other five unresolved businesses are excluded and their handles reserved. Review rows for unassigned payments, links, fees and registry events are partial projections and have no settlement authority. Existing personal accounts, login sessions, custody secrets, identity decisions and provider jobs are not recreated. Do not route checkout or payout traffic to this test mode.
+The operator-confirmed store shares the existing verified owner. Its migration review rows remain historical evidence. They are never included in sales or balance queries. The other five unresolved businesses are excluded and their handles reserved. Review rows for unassigned payments, links, fees and registry events are partial projections and have no settlement authority. Existing personal accounts, login sessions, custody secrets, identity decisions and provider jobs are not recreated.
 
 ## Hosted verification
 
-Use a dedicated environment for the hosted test build. Set both `NEXT_PUBLIC_ZYRA_NEON_TEST=1` at build time and `ZYRA_NEON_TEST=1` on the server. Omit both for the original application. The hosted test build disables the Firestore client. It replaces the dashboard, sales view and admin overview, and provides no legacy checkout fallback.
+Use test credentials only. Cash and manual MoMo are separate from online receipts. Paystack requires a test secret and a charge.success webhook at /api/paystack/webhook. Base Sepolia USDC pays the verified staging account. Stellar uses CCTP and requires the testnet relayer, CCTP_ENABLED=true, the existing registry keys and CRON_SECRET for recovery. Do not switch these books to live money.
 
 - Set pooled `DATABASE_URL` for the imported database, `BETTER_AUTH_URL` to the exact HTTPS origin without a trailing slash, `BETTER_AUTH_SECRET` to a stable random secret and `ZYRA_PROFILE_KEY` to a separate 32-byte random key in hex. Preserve this key across deployments to retain access to encrypted test profiles.
 - Any valid email can request a sign-in code. Only verified users can register. Use the [email configuration](neon-phase-4d.md), Didit sandbox settings and [Crossmint staging configuration](neon-phase-4e.md). The team screen grants access to invited staff on verified sign-in within 48 hours. No invitation email is sent. Changing or removing a role revokes existing staff sessions.
@@ -20,3 +20,13 @@ Use a dedicated environment for the hosted test build. Set both `NEXT_PUBLIC_ZYR
 ## References
 
 [Neon branching](https://neon.com/docs/introduction/branching) · [Neon drivers](https://neon.com/docs/serverless/serverless-driver) · [Firestore snapshot reads](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/runQuery) · [Better Auth OTP](https://better-auth.com/docs/plugins/email-otp) · [Better Auth rate limits](https://better-auth.com/docs/concepts/rate-limit) · [Thirdweb ownership proof](https://portal.thirdweb.com/references/typescript/v5/verifyEOASignature)
+
+## Online receipts
+
+Run `node --env-file=.env.local --import tsx scripts/migration/checkout.mjs` for a rollback rehearsal. Use `--apply` only after reconciling the source and old history. The script checks the branch and all prior migration hashes. No app request runs DDL.
+
+- Use the Paystack test account’s `PAYSTACK_SECRET_KEY`. If a dedicated webhook signing secret has been generated in Paystack, set `PAYSTACK_WEBHOOK_SECRET` to it. The application then requires the timestamped signature. Otherwise it verifies the legacy signature. Both paths re-query the provider. The return URL is built from BETTER_AUTH_URL.
+- The staging wallet must belong to the verified business. Legacy public receivers and held payment records are historical, never payment instructions. Base Sepolia checkout uses Thirdweb for direct test USDC and binds a unique reference in calldata. It waits for the finalized block and a matching transfer log. Stellar checkout uses Circle's Base Sepolia to Stellar testnet route. A burn or attestation alone cannot settle the receipt. Keep the existing relayer, registry keys, thirdweb client ID and scheduled payment endpoint.
+- Dashboard refresh and the scheduled worker retry pending verifications. Refunds and withdrawals remain out of scope. A confirmed journal records provider fees separately. Closing a day never converts USDC to cedis.
+
+[Paystack verification](https://paystack.com/docs/payments/verify-payments/) · [Paystack webhook authentication](https://paystack.com/docs/payments/webhooks/) · [Circle Stellar integration](https://developers.circle.com/cctp/references/stellar)

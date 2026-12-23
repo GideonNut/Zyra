@@ -3,7 +3,7 @@ import { Pool } from "pg";
 
 let pool: Pool | undefined;
 
-// Lazy so builds and existing Firestore routes don't need database credentials.
+// Lazy so builds don't need database credentials.
 export function getPostgres() {
   if (pool) return pool;
   const connectionString = process.env.DATABASE_URL;

@@ -412,7 +412,7 @@ function Dashboard() {
       if (!Number.isFinite(timestamp)) return;
 
       const isCompleted = invoice.status.toLowerCase() === "paid";
-      if (!isCompleted) return;
+      if (!isCompleted || invoice.currency?.startsWith("USDC")) return;
 
       const amount = (() => {
         const metadata = (invoice as { metadata?: { original_amount?: number; original_currency?: string; selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata;
@@ -1285,7 +1285,7 @@ function Dashboard() {
               <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Create Invoice</DialogTitle>
-                  {localShop && <DialogDescription>Save a test invoice. Record payment separately after approval.</DialogDescription>}
+                  {localShop && <DialogDescription>Create a test invoice. Verification is required to accept online payments.</DialogDescription>}
                 </DialogHeader>
                 {localShop ? <LocalInvoice shop={shop} done={() => setIsModalOpen(false)} /> : access.data && <PaymentForm merchantAddress={merchantAddress} verified={access.data.state === "approved"} sandbox={access.data.mode === "sandbox"} testPaystack={access.data.testPaystack} receiver={stellarReceiver} onSuccess={handleInvoiceCreated} />}
               </DialogContent>
@@ -1570,7 +1570,7 @@ function Dashboard() {
                 filters={filters}
                 onFiltersChange={setFilters}
                 onClearFilters={clearFilters}
-                manualPaymentsOnly={localShop}
+                manualPaymentsOnly={false}
                 salesDashboardMode={salesDashboardMode}
               />
             </CardContent>
@@ -1732,7 +1732,9 @@ function Dashboard() {
                                     <Eye className="h-3 w-3 mr-1" />
                                     <span className="hidden sm:inline">{salesDashboardMode ? "View" : "Open"}</span>
                                   </Button>
-                                  {localShop ? shop.can("sales.create") && invoice.status === "Unpaid" && (
+                                  {localShop && invoice.checkoutPath ? <div className="flex gap-2" onClick={e=>e.stopPropagation()}>
+<Link className="underline" href={invoice.checkoutPath}>Open invoice</Link>
+<button className="underline" onClick={()=>{const url=location.origin+invoice.checkoutPath; navigator.clipboard.writeText(url).then(()=>alert("Link copied")).catch(()=>window.prompt("Copy invoice link",url))}}>Copy link</button></div> : localShop ? shop.can("sales.create") && invoice.status === "Unpaid" && (
                                     <Button size="sm" disabled={shop.busy}
                                       onClick={e => {
                                         e.stopPropagation();
@@ -1788,6 +1790,7 @@ function Dashboard() {
           </DialogHeader>
           {selectedInvoice && (
             <div className="space-y-4">
+              {selectedInvoice.checkoutPath && <Link className="underline" href={selectedInvoice.checkoutPath}>Open payment link</Link>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-border/50 p-3">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Customer</p>
@@ -1798,11 +1801,11 @@ function Dashboard() {
                 </div>
                 <div className="rounded-lg border border-border/50 p-3">
                   <p className="text-xs uppercase tracking-wide text-muted-foreground">Amount</p>
-                  <p className="mt-1 font-semibold">{formatCurrency(getInvoiceAmount(selectedInvoice))}</p>
+                  <p className="mt-1 font-semibold">{selectedInvoice.paymentMethod==="crypto" ? getInvoiceAmount(selectedInvoice)+" USDC" : formatCurrency(getInvoiceAmount(selectedInvoice))}</p>
                   <p className="text-sm text-muted-foreground">
                     {selectedInvoice.paymentMethod !== "crypto"
                       ? `${selectedInvoice.metadata?.original_amount ?? 0} ${selectedInvoice.metadata?.original_currency || "GHS"}`
-                      : `${selectedInvoice.amount} ${selectedInvoice.destinationToken?.symbol || "token"}`}
+                      : selectedInvoice.currency}
                   </p>
                 </div>
               </div>
