@@ -72,18 +72,18 @@ export async function POST(request: Request) {
         });
         if (cancelled) return Response.json({ state: "open" });
       }
-      if (!(job.nextCheck > Date.now())) after(() => resumePayments([id], []));
+      if (!(Number(job.nextCheck) > Date.now())) after(() => resumePayments([id], []));
       return Response.json({
         state: "confirming",
         hash: owns ? job.candidate : undefined,
         submitted: Boolean(job.candidate),
-        checkUntil: job.created + recoveryMs,
+        checkUntil: Number(job.created) + recoveryMs,
       });
     }
-    if (job && !["expired", "cancelled", "reverted"].includes(job.state)) {
+    if (job && !["expired", "cancelled", "reverted"].includes(String(job.state))) {
       if (
         job.pending &&
-        !(job.nextCheck > Date.now()) &&
+        !(Number(job.nextCheck) > Date.now()) &&
         (action === "status" || action === "submit")
       ) {
         after(() => resumePayments([id], []));

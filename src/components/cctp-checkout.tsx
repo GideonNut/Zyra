@@ -57,6 +57,13 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
   const reservation = useRef<string | undefined>(undefined);
   const [progress, setProgress] = useState("Checking invoice…");
   const [payment, setPayment] = useState<Status>();
+  const [expiredPrompt, setExpiredPrompt] = useState<number>();
+  const checkUntil = payment?.checkUntil;
+  useEffect(() => {
+    if (!checkUntil) return;
+    const timer = setTimeout(() => setExpiredPrompt(checkUntil), Math.max(0, checkUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [checkUntil]);
   const [approvedBy, setApprovedBy] = useState<string>();
   const [needsGas, setNeedsGas] = useState(false);
   const [retry, setRetry] = useState<"expired" | "reverted">();
@@ -67,11 +74,13 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
   const key = `cctp:${chain.id}:${id}`;
   const display = amount.padStart(8, "0").replace(/(\d{7})$/, ".$1").replace(/0+$/, "").replace(/\.$/, "");
 
-  useEffect(() => {
+  const [previousAddress, setPreviousAddress] = useState(account?.address);
+  if (previousAddress !== account?.address) {
+    setPreviousAddress(account?.address);
     setNeedsGas(false);
     setCheckedWallet(false);
     setApprovedBy(undefined);
-  }, [account?.address]);
+  }
 
   useEffect(() => {
     onPending?.(Boolean(payment || progress));
@@ -247,7 +256,7 @@ export function CctpCheckout({ id, receiver, amount, onPending }: Props) {
               ? "Checking the burn transaction. Do not send another payment."
               : "No burn confirmed yet. Keep this page open and check your wallet. Do not pay again."}
             {!payment.hash && !payment.submitted && payment.checkUntil &&
-              (Date.now() < payment.checkUntil
+              (expiredPrompt !== payment.checkUntil
                 ? " If the wallet prompt is still open at " + new Date(payment.checkUntil).toLocaleTimeString() + ", reject it and wait for the scan to finish."
                 : " Reject any old wallet prompt. Waiting for the Base scan to finish.")}
           </p>}

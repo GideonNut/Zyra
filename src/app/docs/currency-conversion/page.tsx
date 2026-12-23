@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft, Clock, Calendar, Send } from "@/design-system/icons";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";

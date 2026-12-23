@@ -44,6 +44,8 @@ export interface Invoice {
       name: string;
       price: number;
       costPrice?: number;
+      costMinor?: string;
+      priceMinor?: string;
       quantity: number;
     }>;
   };

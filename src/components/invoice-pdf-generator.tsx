@@ -46,7 +46,7 @@ export function InvoicePDFGenerator({ invoice, className }: InvoicePDFGeneratorP
       // Helper function to add text with proper spacing
       const addText = (text: string, x: number, y: number, fontSize = 12, style: 'normal' | 'bold' = 'normal') => {
         pdf.setFontSize(fontSize);
-        pdf.setFont(undefined, style);
+        pdf.setFont("helvetica", style);
         pdf.text(text, x, y);
         return y + (fontSize * 0.4) + 2; // Return next Y position
       };
@@ -54,7 +54,7 @@ export function InvoicePDFGenerator({ invoice, className }: InvoicePDFGeneratorP
       // Helper function to add section header
       const addSectionHeader = (text: string, y: number) => {
         pdf.setFontSize(16);
-        pdf.setFont(undefined, 'bold');
+        pdf.setFont("helvetica", 'bold');
         pdf.setTextColor(31, 41, 55); // Dark gray
         pdf.text(text, margin, y);
         pdf.setLineWidth(0.5);
@@ -123,12 +123,12 @@ export function InvoicePDFGenerator({ invoice, className }: InvoicePDFGeneratorP
       
       pdf.setTextColor(22, 101, 52); // Dark green text
       pdf.setFontSize(16);
-      pdf.setFont(undefined, 'bold');
+      pdf.setFont("helvetica", 'bold');
       pdf.text('Payment Successful', margin + 10, yPosition + 15);
       
       pdf.setTextColor(21, 128, 61); // Medium green text
       pdf.setFontSize(12);
-      pdf.setFont(undefined, 'normal');
+      pdf.setFont("helvetica", 'normal');
       pdf.text('This invoice has been paid successfully', margin + 10, yPosition + 20);
 
       // Footer

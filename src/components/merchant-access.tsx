@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { useHydrated } from "@/hooks/use-hydrated";
 import { createContext, useContext, useRef, useCallback, useEffect, useState } from "react";
 import { useActiveAccount, useActiveWallet, useIsAutoConnecting } from "thirdweb/react";
 import { ConnectButton, WalletConnectButton } from "./connect-button";
@@ -29,7 +30,7 @@ export function MerchantProvider({ children }: { children: React.ReactNode }) {
 export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc" = "session") {
   const cache = useContext(SessionContext);
   const connecting = useIsAutoConnecting();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const generation = useRef(0);
   const invalidate = useCallback(() => { generation.current++; }, []);
   const account = useActiveAccount();
@@ -72,8 +73,6 @@ export function useMerchant(slug?: string, view: "dashboard" | "session" | "kyc"
     }
   }, [key, owner, slug, cache, view, email, wallet]);
   useEffect(() => {
-    setMounted(true);
-    setResult(undefined);
     void refresh();
     return invalidate;
   }, [refresh, invalidate]);

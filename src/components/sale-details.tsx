@@ -1,5 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
+import { PaymentCheck } from "@/design-system/feedback";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Mail, MessageSquare, Download } from "@/design-system/icons";
@@ -167,6 +168,7 @@ export function SaleDetails({
         <div className="sale-head">
           <strong>{business}</strong>
           <span data-paid={paid}>
+            {paid && <PaymentCheck size={15} />}
             {paid ? "Paid" : part ? "Part paid" : "Unpaid"}
           </span>
         </div>
@@ -188,15 +190,15 @@ export function SaleDetails({
           )}
         </div>
         {history.length > 0 && (
-          <div className="sale-info">
-            <strong>Payments</strong>
+          <details className="sale-info">
+            <summary>Payment history</summary>
             {history.map(([a, b], n) => (
               <div key={n}>
                 {a}
                 <span>{b}</span>
               </div>
             ))}
-          </div>
+          </details>
         )}
         <div className="sale-info">
           {info.map(([a, b]) => (
@@ -212,7 +214,7 @@ export function SaleDetails({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (i.allowPartial && (!amount || amount > left)) return;
+            if (busy || (i.allowPartial && (!amount || amount > left))) return;
             await record(
               i.allowPartial
                 ? { amountMinor: String(amount), expectedMinor: String(left) }
@@ -249,7 +251,8 @@ export function SaleDetails({
             className="w-full"
             disabled={busy || !!(i.allowPartial && (!amount || amount > left))}
           >
-            Record {i.paymentMethod === "cash" ? "cash" : "MoMo"} payment
+            {busy ? "Recording…" : <>Record {i.paymentMethod === "cash" ? "cash" : "MoMo"} payment
+              {(!i.allowPartial || (amount > 0 && amount <= left)) && ` ${cedi(i.allowPartial ? amount : left)}`}</>}
           </Button>
         </form>
       )}

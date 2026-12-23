@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -79,7 +78,7 @@ export function EmailManager({ contacts }: EmailManagerProps) {
       } else {
         setSendStatus({ type: "error", message: data.error || "Failed to send email" });
       }
-    } catch (error) {
+    } catch {
       setSendStatus({ type: "error", message: "Failed to send email" });
     } finally {
       setIsSending(false);

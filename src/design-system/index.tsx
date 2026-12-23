@@ -265,16 +265,15 @@ export function Notice({
   message: string;
   onDismiss: () => void;
 }) {
+  // Keep the last message readable during the exit, with interaction disabled immediately.
+  const [last, setLast] = useState(message);
+  if (message && message !== last) setLast(message);
   return (
-    <div role="status" className="zy-toast">
-      {message && (
-        <>
-          <span>{message}</span>
-          <Button aria-label="Dismiss" variant="quiet" onClick={onDismiss}>
-            <X />
-          </Button>
-        </>
-      )}
+    <div role="status" className="zy-toast" aria-hidden={!message} inert={!message}>
+      <span>{message || last}</span>
+      <Button aria-label="Dismiss" variant="quiet" onClick={onDismiss}>
+        <X />
+      </Button>
     </div>
   );
 }

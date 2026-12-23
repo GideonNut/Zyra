@@ -1,7 +1,7 @@
 // Ghana uses UTC throughout the year.
 export const dayOf = (time: number | string) => new Date(time).toISOString().slice(0, 10);
 export type Entry = {
-  id: string; method: string; currency: string; decimals: number; amount: string;
+  id: string; invoiceRef?: string; title?:string; method: string; currency: string; decimals: number; amount: string;
   fee: string | null; time: string; status: "paid" | "pending" | "unpaid" | "failed" | "review";
 };
 type Summary = { currency: string; gross: string; fees: string | null; net: string | null; count: number };

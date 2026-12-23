@@ -36,6 +36,7 @@ export async function initialize(
     if (old?.accessCode) return { accessCode: String(old.accessCode) };
     // Existing open checkouts stored only the hosted checkout URL.
     if (old?.url) {
+      if (typeof old.url !== "string") return;
       const url = new URL(old.url);
       if (
         url.origin !== "https://checkout.paystack.com" ||
@@ -44,7 +45,7 @@ export async function initialize(
         return;
       return { accessCode: url.pathname.split("/")[1] };
     }
-    if (old?.creating > Date.now()) return;
+    if (Number(old?.creating) > Date.now()) return;
     tx.set(ref, { creating: Date.now() + 20000, due: Date.now() + 60000 });
     return { accessCode: "" };
   });
@@ -203,14 +204,17 @@ export async function retryOnline(deadline: number, refs?: string[]) {
     : await store.ready(queue);
   for (const doc of docs) {
     if (Date.now() >= deadline) break;
-    if (!(doc.get("due") <= Date.now())) continue;
+    if (!(Number(doc.get("due")) <= Date.now())) continue;
     try {
       await doc.ref.update(
         { due: Date.now() + 60000 },
         { lastUpdateTime: doc.updateTime },
       );
       if (doc.id.startsWith("zyra_")) await verifyCharge(doc.id);
-      else if (doc.get("hash")) await verifyBase(doc.id, doc.get("hash"));
+      else {
+        const hash = doc.get("hash");
+        if (typeof hash === "string" && hash) await verifyBase(doc.id, hash);
+      }
     } catch {
       console.warn("Receipt awaiting another verification");
     }

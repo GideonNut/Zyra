@@ -30,6 +30,7 @@ export function Panel({
   hint,
   children,
   trigger,
+  keepMounted,
   open,
   onOpenChange,
 }: {
@@ -37,13 +38,14 @@ export function Panel({
   hint?: string;
   children: ReactNode;
   trigger?: ReactElement;
+  keepMounted?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <Dialog.Trigger render={trigger} />}
-      <Dialog.Portal>
+      <Dialog.Portal keepMounted={keepMounted}>
         <Dialog.Backdrop className="work-shade" />
         <Dialog.Popup className="work work-panel">
           <header>

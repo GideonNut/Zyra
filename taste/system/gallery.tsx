@@ -180,12 +180,22 @@ function Gallery() {
                 <Card>
                   <div className="zy-flow">
                     <h2>Typography</h2>
-                    <div>
-                      <div className="title">Sales overview</div>
-                      <small>Satoshi Black · 32 px</small>
-                    </div>
-                    <div>
-                      Invoices and payments<small>Geist Medium · 14 px</small>
+                    <div className="type-specimen">
+                      {[
+                        ["display","GH₵5,025.00","Key figure"],
+                        ["title","Sales overview","Page title"],
+                        ["section","Recent invoices","Section heading"],
+                        ["subhead","Payment details","Subheading"],
+                        ["input","Business name","Input"],
+                        ["body","Invoices and payments","Body"],
+                        ["caption","Received today","Supporting text"],
+                        ["tag","Part paid","Status"],
+                      ].map(([token, example, label]) => (
+                        <div key={token}>
+                          <span style={{fontSize:`var(--zy-${token})`}}>{example}</span>
+                          <small>{label}</small>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </Card>
@@ -213,7 +223,7 @@ function Gallery() {
               <Card>
                 <div className="zy-flow">
                   <h2>Icons</h2>
-                  <p>Nucleo UI Essential · 18 px outline</p>
+                  <p>Nucleo UI Essential outline icons</p>
                   <small>Use 16 px inside compact buttons and 18 px in navigation. Use Core Essential for additional symbols. Pair icons with clear labels.</small>
                   <div className="icon-samples">
                     {Object.entries({Overview: LayoutDashboard, Invoices: ReceiptText, Sales: CalendarDays, Team: Users, Stock: Package, Payments: CreditCard, MoMo: Smartphone, Cash, Wallet, Verification: Shield, Settings, Search, Filter, Download, Add: Plus, Theme: ThemeIcon}).map(([label, Glyph]) => (

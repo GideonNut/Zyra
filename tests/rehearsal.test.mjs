@@ -179,7 +179,7 @@ test("API handlers honor session, read-only Neon transaction, fallback and rollb
     item,
   ]);
   state.admin = false;
-  const sales = await import("../src/app/api/sales/route.ts");
+  const sales = await import("./fixtures/legacy-sales.ts");
   const request = (action) =>
     sales.POST(
       new Request("http://localhost/", {

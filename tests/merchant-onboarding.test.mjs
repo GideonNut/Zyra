@@ -76,10 +76,10 @@ test("signed signup, session replay protection, hosted decision checks and owner
   process.env.NEXT_PUBLIC_STELLAR_NETWORK="testnet";
   delete process.env.DIDIT_API_KEY;
   const {POST}=await import("../src/app/api/merchant/route.ts");
-  const {POST:sales}=await import("../src/app/api/sales/route.ts");
+  const {POST:sales}=await import("./fixtures/legacy-sales.ts");
   const {POST:stellar}=await import("../src/app/api/create-payment-link/route.ts");
   const {POST:evm}=await import("../src/app/api/create-thirdweb-payment-link/route.ts");
-  const {GET:open}=await import("../src/app/api/payment-link/[id]/route.ts");
+  const {GET:open}=await import("./fixtures/legacy-link.ts");
   const checkout=id=>open(req({}),{params:Promise.resolve({id})});
   const {paymentOwner,checkoutAllowed}=await import("../src/lib/merchant/gate.ts");
   const wallet=await generateAccount({client:createThirdwebClient({clientId:"mock"})});

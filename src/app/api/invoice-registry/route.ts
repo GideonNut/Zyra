@@ -21,7 +21,7 @@ async function readProof(request: Request, resume: boolean) {
   const doc = await queue().doc(registryId(ref)).get();
   const job = doc.data();
   if (!job) return Response.json(null, { status: 404 });
-  if (resume && job.due <= Date.now()) after(() => resumePayments([], [ref]));
+  if (resume && Number(job.due) <= Date.now()) after(() => resumePayments([], [ref]));
   const confirmed = job.state === "issued" || job.state === "settled";
   return Response.json({
     state: job.state === "review" ? "review" : confirmed ? job.state : "pending",

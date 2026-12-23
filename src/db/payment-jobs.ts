@@ -3,7 +3,7 @@ import { transaction } from "./merchant-session";
 import { getPostgres } from "./runtime-pool";
 
 // Provider-specific recovery cursors are deliberately separate from receipts.
-type Payload = Record<string, any>;
+type Payload = Record<string, unknown>;
 type Version = { version: number };
 type Ref = { id: string; queue: string };
 export async function writeJob(

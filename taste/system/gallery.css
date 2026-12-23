@@ -61,15 +61,10 @@ body {
   width: 34%;
 }
 .hero .figure {
-  font-size: clamp(24px, 2.65vw, 40px);
+  font: 900 var(--zy-display)/1.15 Satoshi, sans-serif;
   font-weight: 620;
   letter-spacing: -0.06em;
   margin: 2px 0 10px;
-}
-.zy-stack:has(.hero) .zy-card {
-  background:
-    radial-gradient(ellipse at 110% 0, #6785ff44, transparent 68%),
-    var(--surface);
 }
 .zy-strip svg {
   vertical-align: middle;
@@ -90,10 +85,10 @@ body {
 }
 .chips > div {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--zy-caption);
 }
 .chips small {
-  font-size: 11px;
+  font-size: var(--zy-tag);
 }
 .chips > div > div {
   height: 64px;
@@ -231,3 +226,7 @@ body {
   border: 1px solid var(--edge);
   border-radius: 14px;
 }
+.type-specimen > div {display:grid;gap:4px;padding-block:9px}
+.type-specimen > div:nth-child(-n+4) span {font:900 1rem/1.18 Satoshi,sans-serif;letter-spacing:-.035em}
+.type-specimen small {display:block}
+.type-specimen > div+div {border-top:1px solid var(--line)}

@@ -10,16 +10,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 function PaymentCallbackContent() {
   const searchParams = useSearchParams();
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [message, setMessage] = useState('');
+  const reference = searchParams.get('reference');
+  const [result, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
+  const [description, setMessage] = useState('');
 
+  const status = reference ? result : 'error';
+  const message = reference ? description : 'Payment reference was not returned. Please try again.';
   useEffect(() => {
-    const reference = searchParams.get('reference');
-    if (!reference) {
-      setStatus('error');
-      setMessage('Payment reference was not returned. Please try again.');
-      return;
-    }
+    if (!reference) return;
 
     let cancelled = false;
     async function verifyPayment() {
@@ -51,7 +49,7 @@ function PaymentCallbackContent() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams]);
+  }, [reference]);
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">

@@ -13,7 +13,8 @@ async function reconcile(doc: DocumentSnapshot, deadline: number, verifyOnly = f
   const { termsHash, payment = "", mac, attempts = 0 } = doc.data()!;
   const save = (data: Record<string, unknown>) =>
     doc.ref.update(data, { lastUpdateTime: doc.updateTime });
-  if (mac !== digest("job", doc.id, termsHash, payment)) {
+  if (typeof termsHash !== "string" || typeof payment !== "string" ||
+      typeof attempts !== "number" || mac !== digest("job", doc.id, termsHash, payment)) {
     await save({ state: "review", due: idle });
     return;
   }
@@ -73,10 +74,10 @@ export async function drainRegistry(deadline: number, references?: string[]) {
     ? await queue().store.getAll(...references.map(ref => queue().doc(registryId(ref))))
     : await queue().store.ready(queue().id);
   for (const doc of docs) {
-    if (!doc.exists || !(doc.get("due") <= Date.now())) continue;
+    if (!doc.exists || !(Number(doc.get("due")) <= Date.now())) continue;
     if (Date.now() >= deadline) break;
     try {
-      if (doc.get("attempts") >= 10) {
+      if (Number(doc.get("attempts")) >= 10) {
         await doc.ref.update({ state: "review", due: idle }, { lastUpdateTime: doc.updateTime });
       } else {
         await reconcile(doc, deadline);

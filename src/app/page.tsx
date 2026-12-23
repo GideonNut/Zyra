@@ -1,14 +1,15 @@
 "use client";
+import { CopyLabel, Loading } from "@/design-system/feedback";
 import { SaleDetails } from "@/components/sale-details";
 import { SelectControl } from "@/design-system/select";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 import { Button as Action } from "@/design-system";
-import { Menu, X, Copy, ArrowUpRight, ChevronRight, RefreshCw } from "@/design-system/icons";
+import { Menu, X, ArrowUpRight, ChevronDown, ChevronRight, RefreshCw } from "@/design-system/icons";
 import { BrandLine, Panel, Profile } from "@/components/workspace";
 
 import { Management, managementSection, LocalLogin, useLocalShop, LocalInvoice, LocalTools, ShopSignOut } from "@/components/local-shop";
 import { DailySales } from "@/components/daily-sales";
-import { useSyncExternalStore, Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useSyncExternalStore, Fragment, useEffect, useMemo, useState } from "react";
 import { STELLAR_DECIMALS } from "@/lib/stellar";
 import {
   Table,
@@ -31,9 +32,13 @@ import {
 } from "@/components/ui/dialog";
 import { FileText, Plus, Check, Eye } from "@/design-system/icons";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { AdvancedFilter, FilterState } from "@/components/ui/advanced-filter";
+import { AdvancedFilter } from "@/components/ui/advanced-filter";
 import { ExportInvoices } from "@/components/export-invoices";
-import { filterInvoices, sortInvoices, Invoice } from "@/lib/invoice-filtering";
+import {money} from "@/lib/merchant/analytics";
+import {breakdown, cedisMinor} from "@/lib/merchant/profit";
+import {useInvoices} from "@/components/use-invoices";
+import type { Invoice } from "@/lib/invoice-filtering";
+import { useInvoiceFilters, useOption } from "@/components/view-options";
 import { TrendingUp } from "@/design-system/icons";
 import { useSearchParams } from "next/navigation";
 import { Landing } from "@/components/landing/landing";
@@ -42,18 +47,18 @@ import Link from "next/link";
 function SignedOutHome({ error }: { error?: string }) {
   const params = useSearchParams();
   // Keep identity verification callbacks on the existing sign-in path.
-  if (params.has("access") || params.has("verificationSessionId") || params.has("status")) {
+  if (error || params.has("access") || params.has("verificationSessionId") || params.has("status")) {
     if (error) return (
       <div className="work work-access">
         <BrandLine label="Merchant access" />
         <main className="work-card access-error" aria-labelledby="access-title">
           <div role="alert">
-            <h1 id="access-title">Sign-in unavailable</h1>
+            <h1 id="access-title">Account unavailable</h1>
             <p>We couldn’t reach your account. Wait a moment and try again.</p>
           </div>
           <div className="access-recovery">
             <Button onClick={() => location.reload()}><RefreshCw size={17} />Try again</Button>
-            <Link href="/" className="zy-button" data-kind="secondary">Back to home</Link>
+            {params.has("access") && <Link href="/" className="zy-button" data-kind="secondary">Back to home</Link>}
           </div>
         </main>
       </div>
@@ -69,6 +74,11 @@ export default function Home() {
 
 function CopyLink({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   return (
     <Action variant="secondary" aria-live="polite" onClick={async () => {
       const url = location.origin + path;
@@ -79,7 +89,7 @@ function CopyLink({ path }: { path: string }) {
         window.prompt("Copy invoice link", url);
       }
     }}>
-      {copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy link"}
+      <CopyLabel copied={copied} label="Copy link" />
     </Action>
   );
 }
@@ -110,10 +120,37 @@ function subscribeSection(update: () => void) {
   return () => window.removeEventListener("hashchange", update);
 }
 
+function invoiceAmount(invoice: Invoice) {
+  if (invoice.paymentMethod !== "crypto") {
+    const currency = invoice.metadata?.original_currency ?? invoice.currency ?? "GHS";
+    return currency === "GHS"
+      ? money(cedisMinor(invoice.amount), "GHS")
+      : `${invoice.metadata?.original_amount ?? invoice.amount} ${currency}`;
+  }
+  const token = invoice.destinationToken;
+  const decimals = token?.decimals ?? STELLAR_DECIMALS;
+  if (invoice.priceUsd) {
+    return (Number(invoice.amount) / 10 ** decimals * invoice.priceUsd)
+      .toLocaleString("en-US", { style: "currency", currency: "USD" });
+  }
+  if (invoice.currency?.startsWith("USDC-")) return money(BigInt(invoice.amount), invoice.currency);
+  return `${Number(invoice.amount) / 10 ** decimals} ${token?.symbol ?? "USDC"}`;
+}
+
+function InvoiceState({ invoice }: { invoice: Invoice }) {
+  const label = invoice.status === "Unpaid" && invoice.receipts?.length ? "Part paid" : invoice.status;
+  return <Badge className="invoice-state" variant="secondary" data-state-label={label}>
+    {label === "Paid" && <Check size={14} aria-hidden />}{label}
+  </Badge>;
+}
+
+const emptyInvoices: Invoice[] = [];
+
 function Dashboard() {
   const section = useSyncExternalStore(subscribeSection, () => location.hash, () => "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [draftSession, setDraftSession] = useState<string | null>(null);
   const [selectedSale, setSelectedInvoice] = useState<Invoice | null>(null);
   const shop = useLocalShop();
   const management = managementSection(shop, section);
@@ -124,187 +161,45 @@ function Dashboard() {
     if (daily || management || ledger) window.scrollTo(0, 0);
   }, [section, daily, management, ledger, shop.data?.session]);
   const brand = shop.brand;
-  const [filters, setFilters] = useState<FilterState>({
-    search: "",
-    status: [],
-    paymentMethod: [],
-    dateRange: { from: undefined, to: undefined },
-    amountRange: { min: "", max: "" },
-    customer: "",
-  });
-  const [sortBy, setSortBy] = useState<string>("date");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const formatAmount = (amount: string, decimals: number = STELLAR_DECIMALS) => {
-    const num = Number(amount) / Math.pow(10, decimals);
-    return parseFloat(num.toFixed(6)).toString();
-  };
-
-  const formatUsdAmount = (amount: string, decimals: number = STELLAR_DECIMALS, priceUsd?: number) => {
-    if (!priceUsd) return null;
-    const tokenAmount = Number(amount) / Math.pow(10, decimals);
-    const usdAmount = tokenAmount * priceUsd;
-    return usdAmount.toLocaleString('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  };
-
+  const [filters, setFilters] = useInvoiceFilters();
+  const [sort, setSort] = useOption("sort","date-desc",[
+    "date-desc","date-asc","customer-asc","customer-desc","amount-asc","amount-desc",
+  ]);
+  const [sortBy, direction] = sort.split("-");
+  const sortOrder = direction === "asc" ? "asc" : "desc";
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString();
   };
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-GH', {
-      style: 'currency',
-      currency: 'GHS',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(value);
-  };
+  const formatCurrency = (value:bigint) => money(value,"GHS");
 
-  const metricAmount = (value: number) => {
+  const metricAmount = (value: bigint) => {
     const amount = formatCurrency(value);
     return (
-      <span className="metric-amount" style={{ fontSize: `min(1em, ${164 / amount.length}cqi)` }}>
-        {amount}
+      <span className="metric-amount" data-wide={amount.length > 11} style={{ fontSize: `clamp(16px, ${164 / amount.length}cqi, 1em)` }}>
+        {amount.split(",").map((part, index) => <Fragment key={index}>{index > 0 && <>,<wbr /></>}{part}</Fragment>)}
       </span>
     );
   };
 
-  const getAllInvoices = useCallback((): Invoice[] => shop.data?.invoices ?? [], [shop.data]);
-  const salesAnalytics = useMemo(() => {
-    const records = getAllInvoices();
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setUTCHours(0, 0, 0, 0);
-    const todayEnd = new Date(now);
-    todayEnd.setUTCHours(23, 59, 59, 999);
-    const weekStart = new Date(now);
-    weekStart.setUTCDate(now.getUTCDate() - 6);
-    weekStart.setUTCHours(0, 0, 0, 0);
-
-    const totals = {
-      today: 0,
-      week: 0,
-      allTime: 0,
-      profit: 0,
-    };
-
-    records.forEach((invoice) => {
-      const createdAt = (invoice.paidAt || invoice.createdAt) || new Date().toISOString();
-      const timestamp = new Date(createdAt).getTime();
-      if (!Number.isFinite(timestamp)) return;
-
-      const isCompleted = invoice.status.toLowerCase() === "paid";
-      if (invoice.currency?.startsWith("USDC")) return;
-      if (invoice.receipts?.length) {
-        for (const receipt of invoice.receipts) {
-          const when = Date.parse(receipt.time);
-          const value = Number(receipt.amount) / 100;
-          totals.allTime += value;
-          if (when >= todayStart.getTime() && when <= todayEnd.getTime()) totals.today += value;
-          if (when >= weekStart.getTime() && when <= todayEnd.getTime()) totals.week += value;
-        }
-      }
-      if (!isCompleted) return;
-
-      if (!invoice.receipts?.length) {
-        const amount = Number(invoice.metadata?.original_amount ?? invoice.amount);
-        if (!Number.isFinite(amount)) return;
-        totals.allTime += amount;
-        if (timestamp >= todayStart.getTime() && timestamp <= todayEnd.getTime()) totals.today += amount;
-        if (timestamp >= weekStart.getTime() && timestamp <= todayEnd.getTime()) totals.week += amount;
-      }
-
-      const selectedItems = (invoice as { metadata?: { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata?.selectedItems;
-      if (selectedItems?.length && (selectedItems.every(i=>i.costPrice!=null)) && brand?.inventory?.enabled) {
-        totals.profit -= Number(invoice.discountMinor || 0) / 100;
-        selectedItems.forEach((item) => {
-          const inventoryItem = brand.inventory?.items?.find((inventoryEntry) => inventoryEntry.id === item.id);
-          const costPrice = item.costPrice ?? inventoryItem?.costPrice ?? 0;
-          const quantity = Number(item.quantity || 0);
-          const revenue = Number(item.price || 0) * quantity;
-          const cost = costPrice * quantity;
-          totals.profit += revenue - cost;
-        });
-      }
-    });
-
-    return totals;
-  }, [brand, getAllInvoices]);
-
-  const profitBreakdown = useMemo(() => {
-    const sales = getAllInvoices().reduce<Array<{
-      id: string;
-      label: string;
-      createdAt: string;
-      revenue: number;
-      cost: number;
-      profit: number;
-      items: Array<{ id: string; name: string; quantity: number; revenue: number; cost: number; profit: number }>;
-    }>>((acc, invoice) => {
-      const isCompleted = invoice.status.toLowerCase() === "paid";
-      if (!isCompleted) return acc;
-
-      const selectedItems = (invoice as { metadata?: { selectedItems?: Array<{ id: string; name: string; price: number; costPrice?: number; quantity: number }> } }).metadata?.selectedItems;
-      if (!Array.isArray(selectedItems) || !brand?.inventory?.enabled || (selectedItems.some(i=>i.costPrice==null))) return acc;
-
-      const items = selectedItems.reduce<Array<{ id: string; name: string; quantity: number; revenue: number; cost: number; profit: number }>>((itemAcc, item) => {
-        const inventoryItem = brand.inventory?.items?.find((inventoryEntry) => inventoryEntry.id === item.id);
-        const costPrice = item.costPrice ?? inventoryItem?.costPrice ?? 0;
-        const quantity = Number(item.quantity || 0);
-        const revenue = Number(item.price || 0) * quantity;
-        const cost = costPrice * quantity;
-        const profit = revenue - cost;
-
-
-
-        itemAcc.push({
-          id: `${invoice.id}-${item.id}`,
-          name: item.name || inventoryItem?.name || "Item",
-          quantity,
-          revenue,
-          cost,
-          profit,
-        });
-        return itemAcc;
-      }, []);
-
-      if (items.length === 0) return acc;
-
-      const revenue = items.reduce((sum, item) => sum + item.revenue, 0) - Number(invoice.discountMinor || 0) / 100;
-      const cost = items.reduce((sum, item) => sum + item.cost, 0);
-      const profit = revenue - cost;
-
-      if (profit === 0) return acc;
-
-      acc.push({
-        id: invoice.id,
-        label: invoice.title || `Sale ${invoice.id}`,
-        createdAt: invoice.createdAt || invoice.paidAt || "",
-        revenue,
-        cost,
-        profit,
-        items,
-      });
-      return acc;
-    }, []);
-
-    return {
-      totalProfit: sales.reduce((sum, sale) => sum + sale.profit, 0),
-      sales: sales.sort((a, b) => b.profit - a.profit),
-    };
-  }, [brand, getAllInvoices]);
-
   const recent = !ledger;
-  const filteredAndSortedInvoices = recent ? getAllInvoices().slice(0,5) : sortInvoices(
-    filterInvoices(getAllInvoices(), filters),
-    sortBy,
-    sortOrder
-  );
-
+  const list = useInvoices(shop.data, ledger ? "list" : null, filters, sortBy, sortOrder);
+  const [showBreakdown,setShowBreakdown] = useState(false);
+  const details = useInvoices(shop.data,showBreakdown && shop.can("reports.read") ? "profit" : null);
+  const sales = useMemo(()=>breakdown(details.rows),[details.rows]);
+  const summary = shop.data?.summary;
+  const total = summary?.total ?? shop.data?.invoices.length ?? 0;
+  const salesAnalytics = {
+    today: BigInt(summary?.today ?? 0),
+    week: BigInt(summary?.week ?? 0),
+    allTime: BigInt(summary?.lifetime ?? 0),
+    profit: summary?.profit == null ? null : BigInt(summary.profit),
+  };
+  const profitLabel = summary?.costed != null && summary.costed < summary.completed && summary.costed > 0
+    ? "Profit on costed sales" : "Profit";
+  const missingProfit = summary?.completed === 0 ? "No completed sales" : "No costs recorded";
+  const stockCount = brand?.inventory?.items?.reduce((total, item) => total + (item.quantity || 0), 0) ?? 0;
+  const filteredAndSortedInvoices = recent ? shop.data?.invoices ?? emptyInvoices : list.rows;
   const groupedInvoicesByDay = useMemo(() => {
     if ((ledger && (sortBy!=="date" || sortOrder!=="desc"))) {
       return [{
@@ -362,14 +257,28 @@ function Dashboard() {
     setSelectedInvoice(null);
   };
 
-  const selectedInvoice = selectedSale && shop.data?.invoices.find(i=>i.id===selectedSale.id);
+  const visibleSale = selectedSale && (shop.data?.focused?.id === selectedSale.id ? shop.data.focused :
+    shop.data?.invoices.find(i=>i.id===selectedSale.id) ?? list.rows.find(i=>i.id===selectedSale.id));
+  const lookup = useInvoices(shop.data, selectedSale && !visibleSale && !list.loading ? "list" : null,
+    undefined,"date","desc",selectedSale?.id);
+  const selectedInvoice = visibleSale ?? (selectedSale && (lookup.loading || list.loading ? selectedSale : lookup.rows.find(i=>i.id===selectedSale.id)));
+
+  const finishDraft = (invoice?: Invoice) => {
+    setDraftSession(null);
+    setIsModalOpen(false);
+    if (invoice) setSelectedInvoice(invoice);
+  };
+
   if (shop.signedOut) return <SignedOutHome />;
   if (!shop.data && shop.error) return <SignedOutHome error={shop.error} />;
-  if (!shop.data) return <div className="work-loading" role="status" aria-label="Loading Zyra" />;
+  if (!shop.data) return <div className="work work-loading" role="status" aria-label="Loading Zyra">
+    <div aria-hidden="true"><span/><span/><span/><span/></div>
+  </div>;
 
+  const draftKey = shop.data.session + ":" + shop.data.slug;
   return (
     <div className="work work-home" id="overview" data-sidebar="true" onKeyDown={e => {
-      if (e.key === "Escape" && menuOpen && !document.querySelector('[role="dialog"]')) {
+      if (e.key === "Escape" && menuOpen && !document.querySelector('[role="dialog"]:not([hidden])')) {
         setMenuOpen(false);
         document.getElementById("business-menu")?.focus();
       }
@@ -382,17 +291,18 @@ function Dashboard() {
               {menuOpen ? <X size={21} /> : <Menu size={21} />}
             </button>
             <span className="work-logo" aria-label="Zyra" role="img" />
-            <span className="work-breadcrumb">Test payments only</span>
           </div>
           <div className="flex items-center gap-2 md:gap-4">
             <ThemeToggle />
             {(shop.can("sales.create")) && <Panel
+              key={draftKey}
+              keepMounted={draftSession === draftKey}
               open={isModalOpen}
               onOpenChange={setIsModalOpen}
               title="Create invoice"
               trigger={<Button><Plus />Create invoice</Button>}
             >
-                <LocalInvoice shop={shop} done={invoice => {setIsModalOpen(false);if(invoice)setSelectedInvoice(invoice)}} />
+                <LocalInvoice shop={shop} onEdit={() => setDraftSession(draftKey)} done={finishDraft} />
             </Panel>}
           </div>
         </div>
@@ -423,19 +333,31 @@ function Dashboard() {
         </div>
 
         <div className="space-y-4 md:space-y-6">
-          {!ledger && <div className="work-metrics" data-sales={shop.can("sales.read")}>
+          {!ledger && (total > 0 || stockCount > 0 || !shop.can("sales.read")) && <div className="work-metrics overview-metrics" data-sales={shop.can("sales.read")}>
               {shop.can("sales.read") && <>
                 <Card>
                   <CardContent className="px-3 md:px-6 py-3 md:py-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 w-full">
-                        <p className="text-xs md:text-sm font-medium text-muted-foreground truncate">Today</p>
+                        <p className="text-xs md:text-sm font-medium text-muted-foreground truncate">Today<span className="sales-mobile-label">’s sales</span></p>
                         <p className="text-xl md:text-2xl font-bold">{metricAmount(salesAnalytics.today)}</p>
                       </div>
                       <FileText className="h-6 md:h-8 w-6 md:w-8 text-muted-foreground flex-shrink-0" />
                     </div>
                   </CardContent>
                 </Card>
+              </>}
+              <details className="overview-more">
+                <summary>
+                  <span className="sales-desktop-label">Sales and stock summary</span>
+                  <span className="sales-mobile-label sales-expand">
+                    {shop.can("sales.read") ? (shop.can("stock.read") ? "View sales and stock" : "View sales") : "View stock"}
+                  </span>
+                  <span className="sales-mobile-label sales-collapse">Hide details</span>
+                  <span className="sales-mobile-label sales-chevron" aria-hidden="true"><ChevronDown size={17} /></span>
+                </summary>
+                <div className="work-metrics">
+                {shop.can("sales.read") && <>
                 <Card>
                   <CardContent className="px-3 md:px-6 py-3 md:py-4">
                     <div className="flex items-center justify-between gap-2">
@@ -458,31 +380,33 @@ function Dashboard() {
                     </div>
                   </CardContent>
                 </Card>
-                {(shop.can("reports.read")) && <Dialog>
+                {(shop.can("reports.read")) && <Dialog onOpenChange={setShowBreakdown}>
                   <Card className="metric-action">
                     <CardContent>
-                      <p>Profit</p>
-                      <p className="text-green-600">{metricAmount(salesAnalytics.profit)}</p>
+                      <p>{profitLabel}</p>
+                      {salesAnalytics.profit === null
+                        ? <p className="profit-missing">{missingProfit}</p>
+                        : <p className={salesAnalytics.profit < 0 ? "text-destructive" : "text-green-600"}>{metricAmount(salesAnalytics.profit)}</p>}
                       <DialogTrigger aria-label="View profit breakdown"><ChevronRight size={17} /></DialogTrigger>
                     </CardContent>
                   </Card>
                   <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
                     <DialogHeader>
                       <DialogTitle>Profit Breakdown</DialogTitle>
-                      <DialogDescription>Profit by item</DialogDescription>
+                      <DialogDescription>Profit by item after discounts and before tax</DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
                       <div className="rounded-lg border border-border/50 bg-muted/30 p-3 md:p-4">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-sm font-medium text-muted-foreground">Total profit</p>
-                          <p className="text-lg font-semibold text-green-600">{formatCurrency(profitBreakdown.totalProfit)}</p>
+                          <p className="text-sm font-medium text-muted-foreground">{profitLabel}</p>
+                          <p className="text-lg font-semibold">{salesAnalytics.profit === null ? missingProfit : formatCurrency(salesAnalytics.profit)}</p>
                         </div>
                       </div>
-                      {profitBreakdown.sales.length === 0 ? (
+                      {details.loading ? <Loading>Loading sales…</Loading> : details.failed ? <Button onClick={details.retry}>Retry loading sales</Button> : sales.length === 0 ? (
                         <p className="text-sm text-muted-foreground">No profit breakdown available yet.</p>
                       ) : (
                         <Accordion type="multiple" className="space-y-2">
-                          {profitBreakdown.sales.map((sale) => (
+                          {sales.map((sale) => (
                             <AccordionItem key={sale.id} value={sale.id} className="rounded-lg border border-border/50 px-3">
                               <AccordionTrigger className="py-3 text-left">
                                 <div className="flex flex-col items-start gap-1 text-sm">
@@ -527,13 +451,15 @@ function Dashboard() {
               <Card className="metric-action">
                 <CardContent>
                   <p>Stock on hand</p>
-                  <p>{brand?.inventory?.items?.reduce((total, item) => total + (item.quantity || 0), 0) ?? 0}</p>
+                  <p data-wide={String(stockCount).length > 7}>{stockCount.toLocaleString("en-GH", {maximumFractionDigits: 6})}</p>
                   <button aria-label="View inventory" onClick={() => { location.hash = "stock"; }}>
                     <ChevronRight size={17} />
                   </button>
                 </CardContent>
               </Card>
             )}
+                </div>
+              </details>
           </div>}
 
           {(shop.can("sales.read")) && <>
@@ -550,24 +476,20 @@ function Dashboard() {
           </Card>}
 
           <Card className="work-ledger" data-recent={recent}>
-            <CardHeader className="pb-3 md:pb-4">
+            {(!recent || total > 0) && <CardHeader className="pb-3 md:pb-4">
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-4">
                 <div className="flex items-center gap-3 md:gap-4">
-                  <CardTitle className="text-lg md:text-xl font-semibold">{recent?"Recent invoices":"Invoices"}</CardTitle>
+                  <CardTitle role="heading" aria-level={2}>{recent ? "Recent invoices" : <span className="sr-only">Invoice list</span>}</CardTitle>
                   <div className="text-xs md:text-sm text-muted-foreground whitespace-nowrap">
-                    {filteredAndSortedInvoices.length} of {getAllInvoices().length}
+                    {recent ? null : list.loading || list.failed ? null : `${list.total ? list.start+1 : 0}–${list.start+list.rows.length} of ${list.total}`}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 w-full md:w-auto">
-                  {recent?<a className="zy-button" data-kind="secondary" href="#invoices">View all invoices <ChevronRight size={16}/></a>:<>
-                  <ExportInvoices invoices={filteredAndSortedInvoices} />
+                  {recent?<a className="zy-button" data-kind="secondary" href="#invoices" aria-label="View all invoices">View all <ChevronRight size={16}/></a>:<details className="list-options"><summary>Sort and export</summary><div>
+                  {!list.loading && !list.failed && <ExportInvoices invoices={list.rows} total={list.total} loadAll={list.exportAll} />}
                   <SelectControl aria-label="Sort invoices"
-                    value={`${sortBy}-${sortOrder}`}
-                    onChange={(sort) => {
-                      const [field, order] = sort.split('-');
-                      setSortBy(field);
-                      setSortOrder(order as "asc" | "desc");
-                    }}
+                    value={sort}
+                    onChange={setSort}
                     options={[
                       {value:"date-desc",label:"Newest"},
                       {value:"date-asc",label:"Oldest"},
@@ -575,12 +497,12 @@ function Dashboard() {
                       {value:"amount-asc",label:"Lowest amount"},
                       {value:"customer-asc",label:"Customer A to Z"},
                       {value:"customer-desc",label:"Customer Z to A"},
-                    ]} /></>}
+                     ]} /></div></details>}
                 </div>
               </div>
-            </CardHeader>
+            </CardHeader>}
             <CardContent className="pt-0">
-              <div className="rounded-lg border border-border/50 overflow-x-auto">
+              <div className="invoice-frame rounded-lg border border-border/50 overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/30 hover:bg-muted/30 border-border/50">
@@ -593,20 +515,20 @@ function Dashboard() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredAndSortedInvoices.length === 0 ? (
+                    {ledger && (list.loading || list.failed) ? (
+                      <TableRow><TableCell colSpan={6} className="text-center">
+                        {list.failed ? <Button onClick={list.retry}>Retry loading invoices</Button> : <Loading>Loading invoices…</Loading>}
+                      </TableCell></TableRow>
+                    ) : filteredAndSortedInvoices.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={6} className="text-center py-8 md:py-12">
                           <div className="flex flex-col items-center gap-2 md:gap-3">
-                            <span className="work-empty" aria-hidden="true" />
+
                             <div className="px-4">
                               <p className="font-medium text-muted-foreground text-sm md:text-base">
-                                {getAllInvoices().length === 0 ? "No invoices yet" : "No invoices match your filters"}
+                                {total === 0 ? "No invoices yet" : "No invoices match your filters"}
                               </p>
-                              <p className="text-xs md:text-sm text-muted-foreground/70">
-                                {getAllInvoices().length === 0 
-                                  ? "Your sales will appear here"
-                                  : "Try adjusting your search criteria"}
-                              </p>
+                              {total > 0 && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
                             </div>
                           </div>
                         </TableCell>
@@ -624,13 +546,13 @@ function Dashboard() {
                           {group.invoices.map((invoice) => (
                             <TableRow
                               key={invoice.id}
-                              className="cursor-pointer hover:bg-muted/50 transition-colors border-border/50"
+                              className="invoice-row cursor-pointer hover:bg-muted/50 transition-colors border-border/50"
                               onClick={() => {
                                   openInvoiceDetails(invoice);
                               }}
                             >
                               <TableCell className="font-medium py-3 md:py-4 text-xs md:text-sm">
-                                <div className="truncate">
+                                <div className="invoice-name truncate">
                                   {invoice.paymentMethod !== "crypto"
                                     ? invoice.metadata?.customer_name || invoice.title
                                     : invoice.title
@@ -639,26 +561,13 @@ function Dashboard() {
                                 {invoice.createdBy && shop.can("staff.manage") && (
                                   <div className="truncate text-xs text-muted-foreground">By {invoice.createdBy}</div>
                                 )}
-                                <div className="md:hidden text-xs text-muted-foreground mt-1">
-                                  {invoice.paymentMethod !== "crypto"
-                                    ? `${invoice.metadata?.original_amount} ${invoice.metadata?.original_currency}`
-                                    : (invoice.priceUsd 
-                                      ? formatUsdAmount(invoice.amount, invoice.destinationToken?.decimals, invoice.priceUsd) ||
-                                        `${formatAmount(invoice.amount, invoice.destinationToken?.decimals)} ${invoice.destinationToken?.symbol}`
-                                      : `${formatAmount(invoice.amount, invoice.destinationToken?.decimals)} ${invoice.destinationToken?.symbol}`
-                                    )
-                                  }
+                                <div className="invoice-meta">
+                                  <span>{invoiceAmount(invoice)}</span>
+                                  <InvoiceState invoice={invoice} />
                                 </div>
                               </TableCell>
-                              <TableCell className="py-3 md:py-4 text-xs md:text-sm hidden sm:table-cell font-mono font-medium">
-                                {invoice.paymentMethod !== "crypto"
-                                  ? `${invoice.metadata?.original_amount} ${invoice.metadata?.original_currency}`
-                                  : (invoice.priceUsd 
-                                    ? formatUsdAmount(invoice.amount, invoice.destinationToken?.decimals, invoice.priceUsd) ||
-                                      `${formatAmount(invoice.amount, invoice.destinationToken?.decimals)} ${invoice.destinationToken?.symbol}`
-                                    : `${formatAmount(invoice.amount, invoice.destinationToken?.decimals)} ${invoice.destinationToken?.symbol}`
-                                  )
-                                }
+                              <TableCell className="invoice-value hidden sm:table-cell">
+                                {invoiceAmount(invoice)}
                               </TableCell>
                               <TableCell className="py-3 md:py-4 hidden md:table-cell">
                                 <Badge variant="outline" className="text-xs whitespace-nowrap">
@@ -669,13 +578,7 @@ function Dashboard() {
                                 </Badge>
                               </TableCell>
                               <TableCell className="py-3 md:py-4">
-                                <Badge
-                                  variant={invoice.status === 'Paid' ? 'default' : 'secondary'}
-                                  className={`text-xs whitespace-nowrap ${invoice.status === 'Paid' ? 'bg-green-600/20 hover:bg-green-600/20 border border-green-600 text-green-600' : ''}`}
-                                >
-                                  {invoice.status === 'Paid' && <Check className="h-2 md:h-3 w-2 md:w-3 mr-1" />}
-                                  {invoice.status==="Unpaid" && invoice.receipts?.length ? "Part paid" : invoice.status}
-                                </Badge>
+                                <InvoiceState invoice={invoice} />
                               </TableCell>
                               <TableCell className="py-3 md:py-4 text-muted-foreground text-xs md:text-sm hidden sm:table-cell">
                                 {formatDate(invoice.createdAt)}
@@ -687,21 +590,23 @@ function Dashboard() {
                                     size="sm"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                        openInvoiceDetails(invoice);
+                                      openInvoiceDetails(invoice);
                                     }}
-                                    className="text-xs"
+                                    aria-label={`View ${invoice.title}`}
+                                    className="invoice-view text-xs"
                                   >
                                     <Eye className="h-3 w-3 mr-1" />
-                                    <span className="max-sm:sr-only">View</span>
+                                    <span>View</span>
+                                    <ChevronRight className="invoice-chevron" aria-hidden />
+
                                   </Button>
                                   {invoice.checkoutPath ? (
                                     <InvoiceActions path={invoice.checkoutPath} />
                                   ) : shop.can("sales.create") && invoice.status === "Unpaid" && (
-                                    <Button size="sm" disabled={shop.busy}
+                                    <Button className="invoice-record" size="sm" disabled={shop.busy}
                                       onClick={e => {
                                         e.stopPropagation();
-                                        if (invoice.allowPartial) openInvoiceDetails(invoice);
-                                        else void shop.run({ action: "record", invoiceId: invoice.id });
+                                        openInvoiceDetails(invoice);
                                       }}>
                                       {invoice.paymentMethod === "cash" ? "Record cash" : "Record MoMo"}
                                     </Button>
@@ -716,6 +621,10 @@ function Dashboard() {
                   </TableBody>
                 </Table>
               </div>
+              {ledger && (list.previous || list.next) && <nav aria-label="Invoice pages" className="flex justify-end gap-2 py-3">
+                <Button variant="outline" disabled={list.loading || !list.previous} onClick={list.previous}>Previous</Button>
+                <Button variant="outline" disabled={list.loading || !list.next} onClick={list.next}>Next</Button>
+              </nav>}
             </CardContent>
           </Card>
           </>}

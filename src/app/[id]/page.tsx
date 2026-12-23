@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import { InvoiceProof } from "@/components/invoice-proof";
 
 import { useParams } from "next/navigation";
@@ -500,7 +502,7 @@ export default function InvoicePage() {
                   </div>
                   <div className="bg-white p-4 rounded-xl mb-4">
                     {qrCodeDataUrl && (
-                      <img
+                      <Image unoptimized width={180} height={180}
                         src={qrCodeDataUrl}
                         alt="Invoice QR Code"
                         className="w-full h-auto"

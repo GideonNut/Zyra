@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
+
 import { SelectControl } from "@/design-system/select";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import * as z from "zod";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -108,10 +110,8 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [selectedNetworkId, setSelectedNetworkId] = useState<number | "stellar">("stellar");
   const [selectedReceiveCurrency, setSelectedReceiveCurrency] = useState("USDC");
-  const [paymentMethod, setPaymentMethod] = useState<"mobile_money" | "card" | "thirdweb_crypto" | "cash">("mobile_money");
   const activeAddress = useActiveAccount()?.address;
   const seller = merchantAddress || activeAddress;
-  const needsStellarReceiver = paymentMethod === "thirdweb_crypto" && selectedNetworkId === "stellar" && !receiver;
   
   const form = useForm<FormValues>({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,6 +134,8 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
     thirdwebCrypto: thirdwebCryptoAvailable,
     cash: cashAvailable,
   } = paymentMethodsForBrand(brand, Boolean(seller), Boolean(receiver));
+  const paymentMethod = useWatch({ control: form.control, name: "paymentMethod" });
+  const needsStellarReceiver = paymentMethod === "thirdweb_crypto" && selectedNetworkId === "stellar" && !receiver;
   const mobileMoneyAvailable = hasMobileMoney || !!brand?.payment?.skipPayments;
   const manual = paymentMethod === "cash" || (paymentMethod === "mobile_money" && brand?.payment?.skipPayments);
   const testUnavailable = sandbox && (paymentMethod === "thirdweb_crypto" ? selectedNetworkId !== "stellar" : !testPaystack);
@@ -149,7 +151,6 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
     if (current !== "cash" && !available.includes(current)) {
       const next = available[0];
       form.setValue("paymentMethod", next);
-      setPaymentMethod(next);
     }
   }, [mobileMoneyAvailable, hasMobileMoney, thirdwebCryptoAvailable, form]);
 
@@ -162,7 +163,9 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
   }, [paymentMethod, form]);
 
   // Calculate total from selected items when inventory is enabled
-  const watchSelectedItems = form.watch("selectedItems");
+  const watchSelectedItems = useWatch({ control: form.control, name: "selectedItems" });
+  const currency = useWatch({ control: form.control, name: "currency" });
+  const amount = useWatch({ control: form.control, name: "amount" });
   
   useEffect(() => {
     if (brand?.inventory?.enabled && watchSelectedItems && watchSelectedItems.length > 0) {
@@ -488,7 +491,6 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                         disabled={!thirdwebCryptoAvailable}
                         onClick={() => {
                           field.onChange("thirdweb_crypto");
-                          setPaymentMethod("thirdweb_crypto");
                           if (!seller) setSelectedNetworkId("stellar");
                           form.setValue("currency", "CRYPTO");
                           form.setValue("selectedItems", []);
@@ -503,7 +505,6 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                         disabled={!mobileMoneyAvailable}
                         onClick={() => {
                           field.onChange("mobile_money");
-                          setPaymentMethod("mobile_money");
                         }}
                         className="flex-1 min-w-[7rem]"
                       >
@@ -515,14 +516,13 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                         disabled={!hasMobileMoney}
                         onClick={() => {
                           field.onChange("card");
-                          setPaymentMethod("card");
                         }}
                         className="flex-1 min-w-[7rem]"
                       >
                         Card
                       </Button>
                       {cashAvailable && <Button type="button" variant={field.value === "cash" ? "default" : "outline"}
-                        onClick={() => { field.onChange("cash"); setPaymentMethod("cash"); }}>Cash</Button>}
+                        onClick={() => { field.onChange("cash"); }}>Cash</Button>}
                     </div>
                   </FormControl>
                   <FormMessage />
@@ -643,9 +643,9 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-medium">Select Items from Inventory</h4>
-                  {form.watch("selectedItems")?.length > 0 && (
+                  {watchSelectedItems?.length > 0 && (
                     <span className="text-xs text-muted-foreground">
-                      {form.watch("selectedItems")?.length} item(s) selected
+                      {watchSelectedItems?.length} item(s) selected
                     </span>
                   )}
                 </div>
@@ -654,7 +654,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                   <>
                     <div className="space-y-2 max-h-[400px] overflow-y-auto">
                       {brand.inventory.items.map((item) => {
-                        const selectedItem = form.watch("selectedItems")?.find(i => i.id === item.id);
+                        const selectedItem = watchSelectedItems?.find(i => i.id === item.id);
                         const isSelected = !!selectedItem;
                         const itemTotal = isSelected ? (selectedItem.quantity * item.price) : 0;
                         const availableStock = item.quantity || 0;
@@ -672,7 +672,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                             <div className="flex items-start gap-3">
                               {item.imageUrl && (
                                 <div className="w-16 h-16 rounded-md overflow-hidden border border-border flex-shrink-0">
-                                  <img 
+                                  <Image unoptimized width={64} height={64}
                                     src={item.imageUrl} 
                                     alt={item.name}
                                     className="w-full h-full object-cover"
@@ -690,7 +690,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                                     )}
                                     <div className="flex items-center gap-3 mt-2">
                                       <span className="text-sm font-semibold">
-                                        {form.watch("currency") === "CRYPTO" ? "Crypto" : form.watch("currency")} {item.price.toFixed(2)}
+                                        {currency === "CRYPTO" ? "Crypto" : currency} {item.price.toFixed(2)}
                                       </span>
                                       {item.sku && (
                                         <span className="text-xs text-muted-foreground">
@@ -772,7 +772,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                                       <div className="text-right">
                                         <p className="text-xs text-muted-foreground">Subtotal</p>
                                         <p className="text-sm font-semibold">
-                                          {form.watch("currency") === "CRYPTO" ? "Crypto" : form.watch("currency")} {itemTotal.toFixed(2)}
+                                          {currency === "CRYPTO" ? "Crypto" : currency} {itemTotal.toFixed(2)}
                                         </p>
                                       </div>
                                     </>
@@ -799,10 +799,10 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                       })}
                     </div>
                     
-                    {form.watch("selectedItems")?.length > 0 && (
+                    {watchSelectedItems?.length > 0 && (
                       <div className="pt-4 border-t space-y-2">
                         <div className="space-y-1">
-                          {form.watch("selectedItems")?.map((selectedItem) => {
+                          {watchSelectedItems?.map((selectedItem) => {
                             const item = brand.inventory?.items?.find(i => i.id === selectedItem.id);
                             if (!item) return null;
                             return (
@@ -811,7 +811,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                                   {item.name} × {selectedItem.quantity}
                                 </span>
                                 <span>
-                                  {form.watch("currency") === "CRYPTO" ? "Crypto" : form.watch("currency")} {(selectedItem.quantity * item.price).toFixed(2)}
+                                  {currency === "CRYPTO" ? "Crypto" : currency} {(selectedItem.quantity * item.price).toFixed(2)}
                                 </span>
                               </div>
                             );
@@ -820,7 +820,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                         <div className="flex justify-between items-center pt-2 border-t font-semibold">
                           <span>Total Amount:</span>
                           <span className="text-lg">
-                            {form.watch("currency") === "CRYPTO" ? "Crypto" : form.watch("currency")} {form.watch("amount")}
+                            {currency === "CRYPTO" ? "Crypto" : currency} {amount}
                           </span>
                         </div>
                       </div>
@@ -839,7 +839,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
             {(
               paymentMethod === "thirdweb_crypto" ||
               !brand?.inventory?.enabled ||
-              form.watch("selectedItems")?.length === 0
+              watchSelectedItems?.length === 0
             ) && (
               <FormField
                 control={form.control}
@@ -857,7 +857,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                         type="number" 
                         step="any" 
                         {...field} 
-                        disabled={form.watch("selectedItems")?.length > 0}
+                        disabled={watchSelectedItems?.length > 0}
                       />
                     </FormControl>
                     <FormMessage />

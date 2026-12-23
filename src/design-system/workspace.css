@@ -3,7 +3,7 @@
   --surface: var(--paper);
   --edge: var(--stroke);
   --press: 140ms;
-  --ease: ease-out;
+  --ease: var(--zy-ease);
   --paper: #fff;
   --wash: #f7f8fc;
   --stroke: #e1e5ee;
@@ -24,11 +24,11 @@
   color-scheme: light;
   color: var(--text);
   font:
-    500 14px/1.5 Geist,
+    500 var(--zy-body)/1.5 Geist,
     Arial,
     sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.016em;
+  letter-spacing: normal;
   overflow-wrap: anywhere;
 }
 .dark .work {
@@ -54,13 +54,13 @@ body:has(.work) {
   h2,
   [data-slot="card-title"] {
     font:
-      900 22px/1.14 Satoshi,
+      900 var(--zy-section)/1.18 Satoshi,
       Arial,
       sans-serif;
     letter-spacing: -0.045em;
   }
   h1 {
-    font-size: clamp(28px, 3vw, 36px);
+    font-size: var(--zy-title);
   }
   :is(button, a, summary) {
     touch-action: manipulation;
@@ -85,7 +85,7 @@ body:has(.work) {
     text-decoration: none;
     gap: 8px;
     transition:
-      transform 0.14s ease-out,
+      transform var(--press) var(--ease),
       border-color 0.14s;
   }
   :is([data-slot="button"], [data-slot="popover-trigger"]).border,
@@ -107,8 +107,8 @@ body:has(.work) {
     padding: 0;
     min-width: 42px;
   }
-  [data-slot="button"]:active {
-    transform: scale(0.975);
+  @media (prefers-reduced-motion: no-preference) {
+    [data-slot="button"]:enabled:active:not(:focus-visible) { transform: scale(0.975) }
   }
   :disabled {
     cursor: default;
@@ -125,7 +125,7 @@ body:has(.work) {
   label {
     display: block;
     min-width: 0;
-    font-size: 14px;
+    font-size: var(--zy-body);
     font-weight: 550;
   }
   form > label {
@@ -142,7 +142,7 @@ body:has(.work) {
     box-shadow: inset 0 2px 3px #18234b06;
     color: var(--text);
     padding: 10px 13px;
-    font-size: 16px;
+    font-size: var(--zy-input);
   }
   input.pl-10 {
     padding-left: 40px;
@@ -167,7 +167,7 @@ body:has(.work) {
     padding: 14px 16px;
     border-radius: 14px;
     background: var(--soft);
-    font-size: 14px;
+    font-size: var(--zy-body);
   }
   [role="alert"] {
     color: var(--error);
@@ -252,7 +252,7 @@ body:has(.work) {
 .work-checkout {
   min-height: 100dvh;
   padding: 0 5% calc(40px + env(safe-area-inset-bottom));
-  background: radial-gradient(ellipse at 50% 10%, var(--soft), transparent 66%);
+  background: var(--wash);
 }
 :is(.work-access, .work-checkout) .work-card,
 .work-legacy {
@@ -265,17 +265,6 @@ body:has(.work) {
 .work-access .work-register {
   max-width: 590px;
   margin-top: 28px;
-}
-.work-access main::before {
-  content: "";
-  display: block;
-  width: 92px;
-  height: 72px;
-  margin: 0 auto 18px;
-  background: url("./mail.svg") center/contain no-repeat;
-}
-.work-access main.work-register::before {
-  background-image: url("./invoicing.svg");
 }
 .work-access :is(h1, main > p) {
   text-align: center;
@@ -303,8 +292,8 @@ body:has(.work) {
 .work-checkout .work-card:before {
   content: "";
   position: absolute;
-  left: 5%;
-  right: 5%;
+  left: 22px;
+  right: 22px;
   top: -16px;
   height: 16px;
   border-radius: 18px 18px 0 0;
@@ -313,7 +302,7 @@ body:has(.work) {
   opacity: 0.75;
 }
 .work-checkout h1 {
-  font-size: 22px;
+  font-size: var(--zy-section);
 }
 .work-bill {
   padding: 23px 95px 23px 20px;
@@ -387,7 +376,7 @@ body:has(.work) {
 }
 .work-metrics p:first-child {
   color: var(--sub);
-  font-size: 14px;
+  font-size: var(--zy-body);
 }
 .work-metrics p + p {
   margin-top: 10px;
@@ -439,7 +428,7 @@ body:has(.work) {
 }
 .work-ledger .zy-choice {
   max-width: 200px;
-  font-size: 14px;
+  font-size: var(--zy-body);
 }
 .work-links {
   display: flex;
@@ -448,7 +437,7 @@ body:has(.work) {
   gap: 8px;
 }
 .work-links .zy-button {
-  font-size: 13px;
+  font-size: var(--zy-caption);
   padding: 8px 13px;
 }
 .work-links .zy-button[data-kind="secondary"] {
@@ -569,24 +558,21 @@ body:has(.work) {
   color: var(--text);
   font-size: 26px;
 }
-.work-loading {
-  margin: 40vh auto;
-  width: 85px;
-  height: 32px;
-  background: url("../../public/zyra-logo.png") center/contain no-repeat;
-}
-.light .work-loading {
-  filter: brightness(0);
-}
+.work-loading { min-height: 100dvh; background: var(--wash) }
+.work-loading::before { content: ""; display: block; height: 70px; background: var(--paper) }
+.work-loading > div { display: grid; gap: 16px; width: min(92%,1190px); margin: 24px auto }
+.work-loading span { background: var(--stroke); height: 96px; border-radius: var(--radius) }
+.work-loading span:first-child { height: 30px; width: 40%; border-radius: 6px }
+.work-loading span:last-child { height: 310px }
 @media (prefers-reduced-motion: no-preference) {
   .work-panel {
-    transition: transform 0.24s cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform 240ms var(--zy-drawer);
   }
   .work-panel:is([data-starting-style], [data-ending-style]) {
     transform: translateX(106%);
   }
   .work-shade {
-    transition: opacity 0.18s ease;
+    transition: opacity 180ms var(--zy-ease);
   }
   .work-shade:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
@@ -631,11 +617,10 @@ body:has(.work) {
       center;
   }
   .work-metrics[data-sales="true"] [data-slot="card"]:first-child p + p {
-    font-size: 31px;
-    max-width: calc(100% - 70px);
+    font-size: var(--zy-display);
   }
   .work-metrics p:first-child {
-    font-size: 13px;
+    font-size: var(--zy-caption);
   }
   .work-metrics button {
     margin-left: auto;
@@ -646,19 +631,19 @@ body:has(.work) {
 
   .work-home .work-identity > button {
     padding-inline: 10px;
-    font-size: 13px;
+    font-size: var(--zy-caption);
   }
   .work-actions [data-slot="button"],
   .work-actions > a {
     padding: 6px 8px;
-    font-size: 13px;
+    font-size: var(--zy-caption);
     white-space: normal;
   }
   .work :is([data-slot="button"], .work-actions a) {
     min-height: 44px;
   }
   .work .work-filters {
-    width: 96%;
+    width: 100%;
   }
   .work :is([data-slot="card-header"], [data-slot="card-content"]) {
     padding-inline: 15px;
@@ -673,11 +658,13 @@ body:has(.work) {
     padding-inline: 18px;
     border-radius: 23px 23px 0 0;
   }
-  .work-panel:is([data-starting-style], [data-ending-style]) {
-    transform: translateY(105%);
+  @media (prefers-reduced-motion: no-preference) {
+    .work-panel:is([data-starting-style], [data-ending-style]) {
+      transform: translateY(105%);
+    }
   }
   .work-ledger .zy-choice {
-    font-size: 16px;
+    font-size: var(--zy-input);
     flex: 1;
     min-width: 0;
   }
@@ -729,10 +716,10 @@ body:has(.work) {
 }
 @media (max-width: 639px) {
   .work-home .work-identity h1 {
-    font-size: 25px;
+    font-size: var(--zy-title);
   }
   .work-home .work-identity p {
-    font-size: 12px;
+    font-size: var(--zy-tag);
   }
   .work-home .work-identity .zy-orb {
     width: 36px;
@@ -741,31 +728,7 @@ body:has(.work) {
   .work-home .work-identity button svg {
     display: none;
   }
-  .work-ledger .work-links {
-    display: none;
-  }
-  .work-ledger th:first-child {
-    width: 45%;
-  }
-  .work-ledger th:nth-child(4) {
-    width: 28%;
-  }
-  .work-ledger td .work-row-actions {
-    gap: 4px;
-  }
-  .work-ledger .work-row-actions [data-slot="button"] {
-    white-space: normal;
-    font-size: 12px;
-    padding: 6px;
-  }
 
-  .work-ledger .work-row-actions .border {
-    min-width: 44px;
-  }
-  .work-ledger [data-slot="badge"] {
-    padding-inline: 5px;
-    font-size: 11px;
-  }
 }
 
 .work-metrics .metric-action {
@@ -843,7 +806,7 @@ body:has(.work) {
   min-height: 46px;
   justify-content: flex-start;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--zy-body);
   font-weight: 550;
   padding: 10px 13px;
   gap: 12px;
@@ -881,10 +844,9 @@ body:has(.work) {
   height: 36px;
 }
 .side-account .work-identity p {
-  font-size: 13px;
+  font-size: var(--zy-caption);
 }
-#business-menu,
-.work-breadcrumb {
+#business-menu {
   display: none;
 }
 #invoices {
@@ -903,11 +865,6 @@ body:has(.work) {
   .work-home[data-sidebar="true"] > header .work-logo {
     display: none;
   }
-  .work-home[data-sidebar="true"] .work-breadcrumb {
-    display: block;
-    font-size: 17px;
-    font-weight: 650;
-  }
 }
 @media (max-width: 999px) {
   #business-menu {
@@ -917,10 +874,28 @@ body:has(.work) {
     height: 44px;
     border-radius: 12px;
   }
+  /* The open menu owns the viewport. Only its links and account area scroll. */
+  html:has(#business-sidebar[data-open="true"]) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  .work-home:has(> #business-sidebar[data-open="true"]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+    background: var(--paper);
+  }
+  #business-sidebar[data-open="true"] + main {
+    display: none;
+  }
   #business-sidebar {
-    border-bottom: 1px solid var(--stroke);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
     border-right: none;
   }
+  #business-sidebar > * { flex-shrink: 0 }
   #business-sidebar[data-open="false"],
   #business-sidebar .work-logo {
     display: none;
@@ -945,7 +920,7 @@ body:has(.work) {
     font-size: 20px;
   }
   .work-metrics p:first-child {
-    font-size: 13px;
+    font-size: var(--zy-caption);
   }
 }
 @media (min-width: 640px) and (max-width: 1240px) {
@@ -974,7 +949,7 @@ body:has(.work) {
     gap: 4px;
   }
   .work-home > header .bg-primary {
-    font-size: 13px;
+    font-size: var(--zy-caption);
   }
 }
 @media (max-width: 355px) {
@@ -991,10 +966,10 @@ body:has(.work) {
 @media (min-width: 761px) and (max-width: 899px),
   (min-width: 1000px) and (max-width: 1099px) {
   .work-home .work-metrics p + p {
-    font-size: 18px;
+    font-size: var(--zy-subhead);
   }
   .work-home .work-metrics p:first-child {
-    font-size: 12px;
+    font-size: var(--zy-tag);
   }
   .work-home .work-metrics {
     gap: 9px;
@@ -1050,8 +1025,8 @@ body:has(.work) {
 }
 .work .daily .daily-controls input[type=date] {
   width: auto;
-  min-height: 42px;
-  font-size: 14px;
+  min-height: 44px;
+  font-size: var(--zy-body);
   padding: 8px 12px;
 }
 .daily .daily-totals {
@@ -1075,12 +1050,7 @@ body:has(.work) {
   font-weight: 600;
 }
 .daily-state[data-closed=false]::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--blue);
-  box-shadow: 0 0 0 4px var(--soft);
+  content: none;
 }
 .daily-state[data-closed=true], .daily-badge[data-status=paid] {
   color: var(--positive);
@@ -1117,12 +1087,12 @@ body:has(.work) {
 }
 .daily-transactions small, .daily-mobile, .daily-note, .daily-empty {
   color: var(--sub);
-  font-size: 13px;
+  font-size: var(--zy-caption);
 }
 .daily-transactions small {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--zy-tag);
 }
 .daily-note {
   border-top: 1px solid var(--stroke);
@@ -1138,7 +1108,7 @@ body:has(.work) {
   border-radius: 30px;
   padding: 4px 10px;
   background: color-mix(in srgb,currentColor 8%,var(--paper));
-  font-size: 13px;
+  font-size: var(--zy-caption);
 }
 .daily-badge:is([data-status=failed],[data-status=review]) {
   color: var(--error);
@@ -1149,13 +1119,13 @@ body:has(.work) {
   .daily .daily-totals { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .daily-strip { margin-inline: 6px; padding: 16px 10px }
   .daily-strip .daily-controls { width: 100% }
-  .work .daily-strip [data-slot=button] { flex: auto; font-size: 13px; padding-inline: 10px }
-  .daily-transactions :is(th,td):is(:nth-child(2),:nth-child(3)) { display: none }
+  .work .daily-strip [data-slot=button] { flex: auto; font-size: var(--zy-caption); padding-inline: 10px }
+  .daily-transactions thead th:is(:nth-child(2),:nth-child(3)), .daily-transactions .daily-meta { display: none }
   .daily-transactions th:first-child { width: 42% }
   .daily-transactions :is(th,td) { padding: 12px 4px; font-size: 13px }
   .daily-mobile { display: block; font-size: 12px }
   .daily-transactions small { display:none }
-  .daily-badge { font-size: 12px; padding: 4px 7px }
+  .daily-badge { font-size: var(--zy-tag); padding: 4px 7px }
 }
 
 .payment-layout {
@@ -1208,13 +1178,12 @@ body:has(.work) {
 .insight-cards article:first-child span {padding-right:40px}
 .insight-filters {max-width:680px}
 .insights .work-card h2+.sub {margin-top:6px}
-.trend {display:flex;height:196px;gap:clamp(2px,.8vw,12px);background:repeating-linear-gradient(to top,var(--stroke) 0 1px,transparent 1px 25%);margin:16px 0 8px}
-.trend button {position:relative;flex:1;min-width:0;border-radius:8px}
-.trend button:hover {background:var(--wash)}
-.trend span {position:absolute;inset-inline:5%;background:linear-gradient(#7899ff,#2a44e7);border-radius:6px 6px 2px 2px}
-.trend [data-loss=true]{background:var(--error)}
-.trend [data-focus=true]{outline:2px solid var(--blue);outline-offset:2px}
-.chart-readout {margin-top:24px}
+.trend { position:relative; display:flex; height:196px; margin:16px 0 8px; color:var(--blue) }
+.trend svg { position:absolute; width:100%; height:100%; pointer-events:none }
+.trend button { position:relative; flex:1; min-width:0; padding:0 }
+.trend span { position:absolute; width:6px; height:6px; background:var(--blue); left:50%; transform:translate(-50%,50%) }
+.trend [data-loss=true] { background:var(--error) }
+.trend [data-focus=true] { outline:2px solid var(--blue); outline-offset:2px }
 .rank {margin-top:20px}
 .rank progress{display:block;width:100%;height:7px;border:0;margin-top:8px;border-radius:6px;overflow:hidden;accent-color:var(--blue)}
 .rank progress::-webkit-progress-bar{background:var(--wash)}
@@ -1258,7 +1227,7 @@ body:has(.work) {
 @media(max-width:470px) {
   .insight-cards strong {font-size:20px}
   .insight-filters label {font-size:13px}
-  .work .insight-filters .zy-choice {font-size:14px;padding-inline:8px}
+  .work .insight-filters .zy-choice {font-size: var(--zy-body);padding-inline:8px}
 }
 
 .work :is(.journey,.work-filters-row){display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-block:14px}
@@ -1359,7 +1328,7 @@ body:has(.work) {
   border-radius: 40px;
   color: var(--sub);
   background: var(--wash);
-  font-size: 13px;
+  font-size: var(--zy-caption);
 }
 .setup-status::before {
   content: "";
@@ -1383,7 +1352,7 @@ body:has(.work) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
+  min-height: 44px;
   gap: 8px;
   padding: 8px 14px;
   border-radius: 50px;
@@ -1391,7 +1360,7 @@ body:has(.work) {
   color: var(--text);
   background: var(--paper);
   box-shadow: 0 2px 4px #10204007;
-  font-size: 14px;
+  font-size: var(--zy-body);
 }
 .business-settings summary::-webkit-details-marker {display:none}
 .business-settings details[open] summary svg { transform: rotate(180deg) }
@@ -1409,7 +1378,31 @@ body:has(.work) {
 .receiving-networks .wallet-detail p { max-width: none }
 .receiving-networks h2 { margin-bottom: 6px }
 @media (max-width: 700px) {
-  .settings-nav a { flex-direction: column; justify-content: flex-start; gap: 5px; font-size: 13px; padding: 8px 2px; text-wrap: balance }
+  .settings-nav {
+    display: flex;
+    flex-wrap: wrap;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+  .settings-nav a {
+    flex: 1 0 auto;
+    max-width: 100%;
+    min-height: 46px;
+    padding: 10px 6px;
+    font-size: var(--zy-body);
+    overflow-wrap: anywhere;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    outline-offset: -3px;
+  }
+  .settings-nav a[aria-current] {
+    background: transparent;
+    border-bottom-color: currentColor;
+  }
   .setup-actions [data-slot=button], .settlements label { flex: 1 1 100% }
   .business-settings .daily-controls button { flex: 1; padding-inline: 10px }
   .receiving-networks .management-row > :first-child {flex-basis: 112px}
@@ -1432,7 +1425,7 @@ body:has(.work) {
 .settlement-row + .settlement-row { border-top: 1px solid var(--stroke) }
 .settlement-row > strong { text-align: right; grid-column: 3; grid-row: 1 }
 .settlement-row > details { color: var(--sub); font-size: 13px }
-.settlement-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--sub); font-size: 13px; margin-top: 4px }
+.settlement-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--sub); font-size: var(--zy-caption); margin-top: 4px }
 @media (max-width: 760px) {
   .settlement-row { grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 0 8px }
   .settlement-row > strong { grid-column: 2; max-width: 42vw }
@@ -1444,7 +1437,7 @@ body:has(.work) {
   padding: 2px 5px;
   border-radius: 99px;
   background: color-mix(in srgb, currentColor 12%, transparent);
-  font-size: 13px;
+  font-size: var(--zy-caption);
   text-align: center;
 }
 @media (max-width: 640px) {
@@ -1457,7 +1450,7 @@ body:has(.work) {
     height: auto;
     padding-inline: 6px;
     white-space: normal;
-    font-size: 13px;
+    font-size: var(--zy-caption);
   }
 }
 
@@ -1478,20 +1471,20 @@ body:has(.work) {
 .term-line .zy-choice {width:min(37%,132px);min-height:46px}
 .work .term-line button[data-slot=button] {min-height:46px}
 .work .split-check {justify-content:flex-start;min-height:44px;cursor:pointer}
-.work .split-check input {width:20px;height:20px;margin:0;accent-color:#223fef}
 .bill-math,.sale-info {display:grid;gap:8px;color:var(--sub)}
 .bill-math {padding:16px;background:var(--wash);border-radius:16px}
 .bill-math span,.sale-info span {text-align:right;color:var(--text)}
-.bill-math>strong {font-size:18px;letter-spacing:-.03em;color:var(--text)}
+.bill-math>strong {font-size: var(--zy-subhead);letter-spacing:-.03em;color:var(--text)}
 .bill-math div+strong {padding-top:12px;border-top:1px dashed var(--stroke);margin-top:4px}
 .sale-paper {position:relative;isolation:isolate;padding:20px;border:1px solid var(--stroke);background:var(--paper);border-radius:22px;box-shadow:var(--shadow);margin-top:7px}
-.sale-paper:before {content:"";position:absolute;inset:-8px 14px auto;height:8px;border-radius:20px 20px 0 0;background:var(--brand-accent,#2944f6);z-index:-1}
+.sale-paper:before {content:"";position:absolute;inset:-8px 22px auto;height:8px;border-radius:20px 20px 0 0;background:var(--brand-accent,#2944f6);z-index:-1}
+.sale-info summary { cursor:pointer; font-weight:600; min-height:44px; line-height:44px }
 .sale-head strong {font-size:16px}
-.sale-head span {color:var(--sub);background:var(--wash);border-radius:20px;padding:5px 12px;font-size:13px;flex:none}
+.sale-head span {color:var(--sub);background:var(--wash);border-radius:20px;padding:5px 12px;font-size:var(--zy-caption);flex:none}
 .sale-head span[data-paid=true] {color:var(--positive);background:color-mix(in srgb,var(--positive) 10%,var(--paper))}
 .sale-paper h3 {font-size:21px;font-weight:650;letter-spacing:-.04em;margin:20px 0 12px}
 .sale-info {margin-top:16px;font-size:13px}
-.sale-info small {font-size:12px;overflow-wrap:anywhere}
+.sale-info small {font-size: var(--zy-tag);overflow-wrap:anywhere}
 .sale-sheet textarea {resize:vertical;line-height:1.5}
 @media(max-width:480px){
   .sale-paper,.bill-math {padding:14px}
@@ -1502,10 +1495,513 @@ body:has(.work) {
 .inventory-dot {margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--error)}
 .daily-transactions:has(.catalog-row) {container-type:inline-size}
 @container (min-width:850px) {
-  .work .catalog-row {display:grid;grid-template-columns:minmax(140px,1fr) 110px 92px 415px;gap:12px}
+  .work .catalog-row {display:grid;grid-template-columns:minmax(140px,1fr) 140px 96px 158px;gap:12px}
   .catalog-row .daily-controls {justify-content:flex-end}
 }
 @container (max-width:849px) {
   .work .catalog-row .daily-controls {width:100%;justify-content:flex-start}
   .work .catalog-row .daily-controls button {flex:1 1 auto}
+}
+
+@media (max-width: 355px) {
+  .work-home > header .bg-primary svg { display: none }
+}
+.work-home .work-metrics p.profit-missing {
+  color: var(--sub);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.work-metrics [data-slot=card]:has([data-wide=true]) { grid-column: 1 / -1 }
+.work-home .work-metrics[data-sales] [data-slot=card]:first-child:has([data-wide=true]) {
+  background: linear-gradient(130deg, #3459fc, #152abb);
+}
+.work-home .work-metrics[data-sales] [data-slot=card] p:is([data-wide=true], :has([data-wide=true])) {
+  max-width: none;
+  font-size: clamp(16px, 5vw, 24px);
+}
+.work-metrics .metric-amount[data-wide=true] { white-space: normal }
+.daily-transactions tbody th { text-align: left; text-transform: none; font-weight: 500 }
+.daily-transactions tbody + tbody { border-top: 1px solid var(--stroke) }
+.work .management-row small.member-state { display: flex; gap: 12px; flex-wrap: wrap }
+.work.invoice-filters { background: var(--paper); border-color: var(--stroke) }
+.work.invoice-filters :is([data-slot=button], input) { min-height: 44px; padding-inline: 12px }
+.work-panel form button.w-full { white-space: normal; height: auto; padding-block: 10px }
+@media (prefers-reduced-motion: reduce) {
+  .work [data-slot=button], .work.invoice-filters { transition: none; animation: none }
+}
+
+.sale-head span[data-paid=true] { display: inline-flex; align-items: center; gap: 4px }
+.work .split-check input {
+  margin: 0;
+  appearance: none;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  flex: none;
+  cursor: pointer;
+  background: var(--stroke);
+  border: 1px solid var(--sub);
+  border-radius: 16px;
+}
+.work .split-check input::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sub);
+}
+.work .split-check input:checked { background: #233fff; border-color: #233fff }
+.work .split-check input:checked::before { transform: translateX(18px); background: white }
+@media (forced-colors: active) {
+  .work .split-check input { appearance: auto }
+  .work .split-check input::before { display: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .work .split-check input::before { transition: transform 240ms var(--zy-switch) }
+  .work form p[role=alert], .customer-checkout > p[role=alert] {
+    animation: zy-correct 200ms var(--zy-ease);
+  }
+  @keyframes zy-correct {
+    from { opacity: .55; transform: translateX(-2px) }
+    40% { transform: translateX(2px) }
+    75% { transform: translateX(-1px) }
+    to { opacity: 1; transform: translateX(0) }
+  }
+  .work-loading { transition: opacity 150ms var(--zy-ease) }
+  @starting-style { .work-loading { opacity: .3 } }
+  .work.invoice-filters {
+    transform-origin: var(--radix-popover-content-transform-origin);
+    animation-duration: 150ms;
+    animation-timing-function: var(--zy-ease);
+    --tw-enter-scale: .98;
+    --tw-exit-scale: .98;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work .zy-button, [data-slot=popover-content] { transition: none; animation: none }
+}
+
+/* Shared reading scale and invoice hierarchy. */
+.work h3 { font-size: var(--zy-subhead); line-height: 1.3; letter-spacing: -.02em }
+.work .invoice-name { font-size: var(--zy-body); font-weight: 600; line-height: 1.4 }
+.work .invoice-value { font-size: var(--zy-body); font-weight: 550; font-variant-numeric: tabular-nums }
+.work .invoice-state {
+  font: 550 var(--zy-tag)/1.25 Geist, sans-serif;
+  color: var(--sub);
+  background: var(--wash);
+  border-color: var(--stroke);
+  border-radius: 99px;
+  padding: 3px 8px;
+}
+.work .invoice-state[data-state-label="Paid"] {
+  background: color-mix(in srgb, var(--positive) 9%, var(--paper));
+  color: var(--positive);
+  border-color: transparent;
+}
+.work .invoice-state[data-state-label="Part paid"] {
+  background: var(--soft);
+  color: var(--blue);
+  border-color: transparent;
+}
+.invoice-meta, .invoice-view .invoice-chevron { display: none }
+.work .daily .daily-controls input[type=date] { min-height: 44px; font-size: var(--zy-input) }
+.work .management-row small { font-size: var(--zy-caption); line-height: 1.45 }
+.work .management-row strong { font-weight: 600 }
+.work .team-member > span { font-weight: 600; word-break: normal }
+.work .team-member small { margin-top: 4px; font-weight: 500 }
+.work .team-member .member-state { gap: 7px; align-items: baseline }
+
+.work .product-name > div { min-width: 0 }
+.work .product-name strong, .work .invoice-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.work .catalog-row > div:nth-child(2), .work .catalog-row > div:nth-child(3) { font-weight: 600 }
+.work .catalog-row small { font-weight: 500 }
+.work .inbox .management-row strong { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px }
+.work .inbox .management-row strong span { margin-left: 0 }
+.work .inbox .management-row small { margin-top: 4px }
+.work .inbox .management-row time { white-space: nowrap }
+.work .settlement-row > strong { text-align: right }
+.work .daily .work-counts { flex-wrap: wrap }
+.work .work-metrics:has([data-slot=card]:only-child) { grid-template-columns: 1fr }
+
+/* One perimeter and one divider for a toolbar and its list. */
+@media (max-width: 760px) {
+  .work-home, .work-panel { --gutter: 16px; --curve: 20px }
+  .work-home > main { padding-top: 1.25rem }
+  .work-home .daily { gap: 16px }
+  .work-home .daily-heading { gap: 10px }
+  .work-home .daily-heading > h1, .work-home .work-identity h1, .business-settings h1 {
+    font-size: var(--zy-title);
+    line-height: 1.18;
+    letter-spacing: -.035em;
+  }
+  .work-home h2, .work-home [data-slot=card-title], .work-panel h2 {
+    font-size: var(--zy-section);
+    letter-spacing: -.03em;
+    line-height: 1.22;
+  }
+  .work-home .work-card, .work-home .daily .daily-transactions {
+    border-radius: var(--curve);
+    padding: var(--gutter);
+  }
+  .work-home :is(.work-filters,.daily-strip) {
+    width: 100%;
+    margin: 0;
+    padding: 14px var(--gutter);
+    border-radius: var(--curve) var(--curve) 0 0;
+    border: 1px solid var(--stroke);
+    border-bottom: 0;
+    background: color-mix(in srgb,var(--paper) 64%,var(--wash));
+    box-shadow: none;
+    gap: 12px;
+  }
+  .work-home .work-filters [data-slot=card-content] { padding: 0 }
+  .work-home .work-filters + .work-ledger, .work-home .daily-strip + .work-card {
+    margin-top: 0;
+    border-radius: 0 0 var(--curve) var(--curve);
+  }
+  .work-home .work-filters [data-slot=card-content] > div { gap: 10px }
+  .work-home .work-filters .relative:has(input) + div { flex: 1 1 auto }
+  .work-home .work-filters .relative:has(input) + div > button { flex: 1 }
+  .work-home .work-ledger { padding-block: var(--gutter) 4px }
+  .work-home .work-ledger :is([data-slot=card-header], [data-slot=card-content]) { padding-inline: var(--gutter) }
+  .work-ledger [data-slot=card-header] { padding-bottom: 12px; gap: 0 }
+  .work-ledger [data-slot=card-header] > div > div:first-child { justify-content: space-between; width: 100%; gap: 8px }
+  .work-ledger [data-slot=card-header] .text-muted-foreground { font-size: var(--zy-caption) }
+  .work-home .work-ledger .zy-choice { max-width: none; margin: 0 }
+  .work-home .work-ledger[data-recent=true] [data-slot=card-header] > div { flex-flow: row wrap; align-items: center; gap: 6px }
+  .work-home .work-ledger[data-recent=true] [data-slot=card-header] > div > div:first-child { width: auto }
+  .work-home .work-ledger[data-recent=true] [data-slot=card-header] a {
+    border: none; padding: 0; font-size: var(--zy-caption); color: var(--blue); gap: 2px;
+  }
+  .work-home .work-ledger .invoice-frame { border: none; border-radius: 0 }
+  .work-home .work-ledger :is(table,tbody) { display: block; width: 100% }
+  .work-home .work-ledger thead, .work-home .invoice-row > td:is(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5)),
+  .work-home .work-ledger .work-links, .work-home .invoice-view > :not(.invoice-chevron),
+  .work-home .work-row-actions:has(.invoice-record) .invoice-view { display: none }
+  .work-home .work-ledger tr { display: block; border-color: var(--stroke) }
+  .work-home .work-ledger td[colspan] { display: block; padding-inline: 0 }
+  .work-home .work-ledger tr:has(td.uppercase) { background: none; border-bottom: 1px solid var(--stroke) }
+  .work-home .work-ledger td.uppercase { font-size: var(--zy-tag); letter-spacing: .045em; color: var(--sub); padding-block: 8px }
+  .work-home .work-ledger tr.invoice-row {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding-block: 12px;
+  }
+  .work-home .work-ledger .invoice-row > td { min-width: 0; max-width: none; padding: 0 }
+  .work-home .invoice-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 5px; font-size: var(--zy-caption); color: var(--sub) }
+  .work-home .invoice-meta > span:first-child { overflow-wrap: anywhere; font-weight: 500; line-height: 1.4 }
+  .work-home .work-ledger .work-row-actions button.invoice-view { width: 44px; padding: 0; color: var(--sub); background: none; border: none; box-shadow: none }
+  .invoice-view .invoice-chevron { display: block }
+  .work-home .work-ledger button.invoice-record {
+    padding: 8px 12px; color: var(--blue); background: var(--soft); border-color: transparent;
+    height: auto; font-size: var(--zy-caption); box-shadow: none; min-height: 44px;
+  }
+  .work-home .work-ledger button:focus-visible { outline-offset: -3px }
+  .work-home .work-metrics p:first-child, .work-home .insight-cards :is(small,span) { font-size: var(--zy-caption); line-height: 1.4 }
+  .work-home .work-metrics p + p { font-size: var(--zy-section); margin-top: 7px }
+  .work-home .work-metrics[data-sales=true] [data-slot=card]:first-child p + p { font-size: var(--zy-display) }
+  .work-home .work-metrics[data-sales=true] [data-slot=card]:first-child p[data-wide=true] { font-size: var(--zy-input); max-width: none }
+  .work-home .work-metrics .metric-action p.profit-missing { font-size: var(--zy-body) }
+  .work-home .work-metrics [data-slot=card]:last-child:nth-child(even),
+  .work-home .daily-totals:has([data-wide=true]) [data-slot=card],
+  .work-home .insight-cards:has([data-wide=true]) article { grid-column: 1 / -1 }
+  .work-home .insight-cards article:first-child strong { font-size: 1.625rem }
+  .work-home .insight-cards article strong[data-wide=true] { font-size: var(--zy-subhead) }
+  .work-home .insight-cards article:has([data-wide=true]):first-child { background: linear-gradient(140deg,#395bfe,#152abb) }
+  .work-home .insight-filters .zy-choice, .work-home .work-filters-row .zy-choice { font-size: var(--zy-input) }
+  .work-home .daily-strip label { width: 100%; flex: 1 1 100% }
+  .work-home .daily-strip .zy-choice { width: 100%; margin: 0 }
+  .work-home .daily-strip .daily-controls, .team-member .daily-controls, .catalog-row .daily-controls {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%;
+  }
+  .work-home :is(.daily-strip,.team-member,.catalog-row) .daily-controls > button {
+    height: auto; min-width: 0; padding: 8px 6px; gap: 5px; white-space: normal; font-size: var(--zy-caption);
+  }
+  .work-home :is(.daily-strip,.team-member,.catalog-row) .daily-controls > button:last-child:nth-child(odd) { grid-column: 1/-1 }
+  .work-home .team-member .daily-controls > button:last-child { color: var(--error) }
+  .work-home .catalog-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start }
+  .work-home .catalog-row :is(.product-name,.daily-controls) { grid-column: 1/-1 }
+  .work-home .catalog-row > div:nth-child(3) { text-align: right }
+  .work-home .catalog-row .sku-detail { word-break: break-word }
+
+  .work-home .daily .management-row { padding-block: 16px }
+  .work-home .daily .management-row:last-child { padding-bottom: 0 }
+  .operator .management-row { display: grid; grid-template-columns: minmax(0,1fr) auto }
+  .operator .management-row > :is(.work-identity,button,div:nth-child(4)) { grid-column: 1/-1 }
+  .operator .management-row > div:nth-child(3) { text-align: right }
+  .operator .management-row > div:nth-child(4) { display: flex; justify-content: space-between; gap: 8px }
+}
+@media (max-width: 760px) {
+  .work .day-entries table, .work .day-entries tbody { display: block; margin-top: 0 }
+  .day-entries thead, .day-entries .daily-meta, .day-entries tbody th small { display: none }
+  .day-entries tbody { padding: 14px 0 }
+  .day-entries tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    gap: 8px 12px;
+    align-items: baseline;
+  }
+  .day-entries tbody tr + tr { margin-top: 8px; border: none }
+  .work .day-entries tbody th {
+    grid-column: 1/-1; display: flex; justify-content: space-between;
+    gap: 8px; background: transparent; color: var(--text); width: auto;
+  }
+  .day-entries .daily-mobile { display: inline; color: var(--sub); font-size: var(--zy-caption) }
+  .day-entries tbody th .daily-mobile { flex: none; text-transform: capitalize }
+  .work .day-entries tbody :is(td,th) { padding: 0; font-size: var(--zy-body) }
+  .day-entries .day-status { display: flex; gap: 8px; align-items: center }
+  .day-entries .daily-badge { font-size: var(--zy-tag); padding: 3px 7px; text-transform: none }
+  .day-entries .day-amount { line-height: 1.4; font-variant-numeric: tabular-nums }
+  .day-entries .day-amount:has(> span:nth-child(3)) { grid-column: 1/-1; text-align: left }
+  .day-entries .daily-heading { padding-bottom: 12px; border-bottom: 1px solid var(--stroke) }
+  .work-home .work-metrics:has([data-slot=card]:not(:first-child) [data-wide=true]) [data-slot=card] { grid-column: 1/-1 }
+}
+@media (max-width: 370px) {
+  .work .day-entries .day-status { flex-direction: column; align-items: start; gap: 3px }
+  .work-home .insight-cards article { grid-column: 1/-1 }
+  .work-home .daily-heading > button:only-of-type { padding-inline: 10px }
+  .work-home .daily-heading > button:only-of-type svg { display: none }
+  .work-home .daily-heading > .daily-controls { width: 100% }
+  .work-home .daily-heading input[type=date] { flex: 1; min-width: 0 }
+  .work-home .work-ledger button.invoice-record { font-size: var(--zy-caption); padding-inline: 9px }
+  .work-home .work-ledger[data-recent=true] [data-slot=card-header] a { font-size: var(--zy-caption) }
+
+  .work .term-buttons { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .work .term-buttons > :last-child:nth-child(odd), .work .term-buttons .term-line { grid-column: 1/-1 }
+}
+
+.work .work-ledger td.uppercase {text-transform:none;letter-spacing:normal}
+.work .work-ledger .invoice-meta {column-gap:12px}
+.work .work-ledger .invoice-meta>span:first-child {color:var(--text)}
+.work-home .overview-metrics {display:block}
+.overview-more summary, .list-options summary {
+  color:var(--blue);font-size:var(--zy-body);font-weight:550;line-height:1.4;
+  padding-block:12px;min-height:44px;cursor:pointer
+}
+.work-home .overview-more .work-metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr))}
+.work-home .overview-more .work-metrics [data-slot=card] {grid-column:auto}
+.work-home .overview-metrics[data-sales=true] > [data-slot=card]:first-child {
+  padding:20px;border:none;
+}
+.work-home .overview-metrics[data-sales=true] > [data-slot=card]:first-child p + p {font-size:var(--zy-display)}
+.work-home .overview-metrics[data-sales=true] > [data-slot=card]:first-child p[data-wide=true] {font-size:var(--zy-subhead)}
+.work-home .work-ledger[data-recent=false] [data-slot=card-header] > div {
+  flex-direction:row; align-items:baseline; gap:6px
+}
+.work-home .work-ledger[data-recent=false] [data-slot=card-header] > div > div {width:auto;gap:0}
+.work .list-options summary {text-align:right}
+.work .list-options > div {display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.work .list-options > div > * {flex:1 1 140px}
+.work-home .work-ledger[data-recent=false] [data-slot=card-header] {padding-block:0 6px}
+.work-home .work-ledger[data-recent=false] {padding-top:0}
+.work .management-row {position:relative}
+.work .management-row.team-member {display:block}
+.work .team-member summary {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;
+  cursor:pointer;list-style:none;font-weight:600
+}
+.work .team-member summary > span {min-width:0;overflow-wrap:anywhere;word-break:normal}
+.work .team-member summary svg {flex:none}
+.work .team-member[open] summary svg {transform:rotate(180deg)}
+.work .team-member .daily-controls {margin-top:12px}
+.work .team-member .member-state {display:flex;flex-wrap:wrap;gap:12px}
+.work.operator .management-row > button::after {content:"";position:absolute;inset:0}
+.work.operator .management-row > button:enabled:active {transform:none}
+.work .catalog-row .stock-adjust {position:relative;z-index:1}
+.work .catalog-row .daily-controls {display:flex;gap:6px;align-items:center}
+.work .catalog-row .daily-controls button {flex:none}
+.work .catalog-row .daily-controls button.row-open {flex:0 0 44px}
+.work .catalog-row .product-name {gap:0}
+.work .catalog-top {display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+.work .catalog-top .zy-choice {flex:1 1 160px}
+.work .work-identity .zy-orb {display:none}
+.work .work-card .zy-choice {min-height:44px}
+.work .work-card :is(input,select,textarea):not([type=checkbox]) {font-size:var(--zy-input)}
+.work .work-card input[name=otp] {font-size:var(--zy-section)}
+.work .work-card h3,.work-panel h3,.work .sale-paper h3 {font:900 var(--zy-subhead)/1.25 Satoshi,sans-serif;letter-spacing:-.025em}
+.work h1,.work h2,.work [data-slot=card-title] {letter-spacing:-.035em}
+.work .order-title p[data-expanded=false] {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5
+}
+.work .order-title button {min-height:44px;color:var(--blue);font-weight:600}
+.work .customer-checkout .work-bill {padding:16px;gap:5px}
+.work-checkout .customer-checkout {margin-top:16px}
+.work-checkout .customer-checkout > :not(:last-child) {margin-bottom:12px}
+.work-checkout .customer-checkout h1 {font-size:var(--zy-section)}
+.work .customer-checkout .work-bill p {font-size:clamp(1.375rem,6vw,2rem);letter-spacing:-.03em}
+@media print {
+  .work .order-title p[data-expanded=false] {display:block;overflow:visible}
+  .work .order-title button {display:none}
+}
+@media (max-width:760px) {
+  .work-home .work-ledger[data-recent=true] [data-slot=card-header] > div {justify-content:space-between}
+
+  .work .catalog-row .daily-controls .stock-adjust {padding-inline:12px}
+
+  .work-home .work-card .work-filters-row {gap:6px}
+  .work-home .work-card .work-filters-row button {font-size:var(--zy-caption);padding-inline:10px}
+  .work-home .work-ledger .list-options .zy-choice {min-width:0}
+}
+/* Keep the hit area stable between pointer down and pointer up. */
+.work .catalog-row:has(.row-open), .work .inbox .management-row {padding-right:36px}
+.work .inbox .management-row {display:block}
+.work .inbox .management-row > :is(button,a), .work .catalog-row .daily-controls button.row-open {
+  position:absolute;inset:0;width:100%;height:100%;justify-content:flex-end;
+  padding:0 4px;transform:none;transition:none;border:0;background:none;box-shadow:none;
+}
+.work .management-row :is(.stock-adjust, .row-open):focus-visible {outline-offset:-2px}
+.work-home .overview-metrics .work-metrics [data-slot=card]:first-child p {max-width:none}
+.work-home .work-metrics[data-sales=true] [data-slot=card]:first-child p {max-width:none}
+.work-home .work-metrics[data-sales=true] [data-slot=card]:first-child [data-slot=card-content] > div {display:block}
+.work .work-filters-row button {min-width:44px}
+.work-home .catalog-row .daily-controls {justify-content:flex-start;flex-direction:row}
+.work-home .catalog-row .daily-controls .stock-adjust {width:auto;flex:none}
+.work .customer-checkout.work-card {margin-top:16px}
+@media (max-width:355px) {
+  .work-home > header [data-slot=button]:has(>svg) {padding-inline:8px;font-size:var(--zy-caption)}
+  .work-home > header [data-slot=button] svg:not(:only-child) {display:none}
+}
+
+.work .inbox .management-row time {display:block;margin:2px 0 0}
+.work .order-title button {padding-right:10px}
+.work-panel .term-buttons button {font-size:var(--zy-body)}
+.work-home .overview-more .work-metrics [data-slot=card]:has([data-wide=true]) {grid-column:1/-1}
+.work .daily-counts span, .work .work-counts span {background:none;border:none;padding-inline:0}
+.work-home .catalog-top h2 {flex:1 0 100%}
+.work .setup-status::before {display:none}
+.work .work-verification .daily-heading h2 svg {display:none}
+
+.work .insight-pair > :only-child {grid-column:1/-1}
+.applied-filters {display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.applied-filters button {min-height:44px;padding:6px 10px;background:var(--soft);color:var(--blue);border-radius:50px;display:flex;align-items:center;gap:6px;font-size:var(--zy-caption)}
+.applied-filters svg {flex:none}
+
+.sales-mobile-label { display: none }
+
+@media (max-width: 760px) {
+  .overview-metrics {
+    --sales-fill: linear-gradient(90deg, #3459fc, #152abb);
+  }
+  .work-home .overview-metrics[data-sales=true] > [data-slot=card]:first-child {
+    background-image: url("./growth.svg"), var(--sales-fill);
+    background-position: right 10px center, center;
+    background-size: 95px auto, cover;
+    background-repeat: no-repeat;
+    border-radius: 17px 17px 0 0;
+    padding-bottom: 14px;
+    box-shadow: none;
+  }
+  .work-home .overview-metrics[data-sales=true] > [data-slot=card]:first-child:has([data-wide=true]) {
+    background-image: var(--sales-fill);
+    background-size: cover;
+  }
+  .overview-metrics .sales-mobile-label { display: inline }
+  .overview-more .sales-desktop-label,
+  .overview-more[open] .sales-expand,
+  .overview-more:not([open]) .sales-collapse { display: none }
+  .overview-more summary::-webkit-details-marker { display: none }
+  .overview-more summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    position: relative;
+    min-height: 52px;
+    padding: 9px 20px 10px;
+    background: var(--sales-fill);
+    border-radius: 17px;
+    color: white;
+    list-style: none;
+    user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .overview-metrics[data-sales=true] .overview-more summary { border-radius: 0 0 17px 17px }
+  .overview-metrics[data-sales=true] .overview-more summary::before {
+    content: "";
+    position: absolute;
+    inset: 0 20px auto;
+    border-top: 1px solid #ffffff42;
+  }
+  .overview-more summary:focus-visible { outline: 2px solid white; outline-offset: -4px }
+  .overview-more summary:active { box-shadow: inset 0 0 0 100px #0002 }
+  .overview-more .sales-chevron {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #ffffff30;
+  }
+  .overview-more[open] .sales-chevron svg { transform: rotate(180deg) }
+  @media (prefers-reduced-motion: no-preference) {
+    .overview-more .sales-chevron svg { transition: transform 160ms ease-out }
+    .overview-more .sales-chevron { transition: transform 120ms ease-out }
+    .overview-more summary:active .sales-chevron { transform: scale(.92) }
+  }
+
+  .work-home .overview-more .work-metrics {
+    display: block;
+    margin-top: 10px;
+    padding: 4px 16px;
+    background: var(--paper);
+    border: 1px solid var(--stroke);
+    border-radius: var(--curve);
+  }
+  .work-home .overview-metrics .overview-more .work-metrics [data-slot=card]:first-child,
+  .overview-more .work-metrics [data-slot=card] {
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .overview-more [data-slot=card] + [data-slot=card] { border-top: 1px solid var(--stroke) }
+  .overview-more .work-metrics [data-slot=card-content] {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    min-height: 48px;
+    padding: 10px 22px 10px 0;
+  }
+  .work-home .overview-metrics .overview-more [data-slot=card]:first-child [data-slot=card-content] > div,
+  .overview-more .work-metrics [data-slot=card-content] div { display: contents }
+  .work-home .overview-metrics .overview-more .work-metrics [data-slot=card] p:first-child { color: var(--sub) }
+  .work-home .overview-metrics .overview-more .work-metrics [data-slot=card]:first-child p + p { color: var(--text) }
+  .overview-more .metric-amount {
+    /* Override the inline scaling used by standalone metric cards. */
+    font-size: inherit !important;
+    letter-spacing: normal;
+    white-space: normal;
+  }
+  .work-home .overview-more .work-metrics [data-slot=card] p {
+    container-type: normal;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    font: 500 var(--zy-body)/1.4 Geist, Arial, sans-serif;
+    letter-spacing: normal;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .work-home .overview-metrics .overview-more .work-metrics [data-slot=card] p + p {
+    font-size: var(--zy-body);
+    margin-left: auto;
+    text-align: right;
+    font-weight: 600;
+  }
+  .overview-more .metric-action button svg { right: 0; top: 50%; transform: translateY(-50%) }
 }

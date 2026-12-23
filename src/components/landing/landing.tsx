@@ -5,7 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
-  ChevronRight,
+
   Menu,
   ThemeIcon,
   X,
@@ -152,57 +152,6 @@ function Sales() {
     </div>
   );
 }
-const marks = [
-  ["GHS", "Ghana cedi"],
-  ["MTN", "MTN MoMo"],
-  ["USDC", "USDC"],
-  ["XLM", "Stellar"],
-  ["TC", "Telecel Cash"],
-  ["BASE", "Base"],
-  ["AT", "AT Money"],
-  ["VISA", "Visa"],
-  ["MC", "Mastercard"],
-];
-function CurrencyRail() {
-  const [paused, set] = useState(false);
-  return (
-    <section
-      id="payments"
-      aria-label="Currencies, payment methods and networks"
-      className="rail"
-    >
-      <div className="wrap rail-body">
-        <div className="window">
-          <div className="belt" data-paused={paused}>
-            {[0, 1].map((i) => (
-              <ul key={i} aria-hidden={i === 1}>
-                {marks.map(([id, label]) => (
-                  <li key={id}>
-                    <span className="mark" data-id={id} aria-hidden="true">
-                      {id === "XLM" && <Stellar />}
-                      {id === "GHS" && "₵"}
-                      {["MTN", "AT", "TC", "VISA"].includes(id) && id}
-                    </span>
-                    {label}
-                  </li>
-                ))}
-              </ul>
-            ))}
-          </div>
-        </div>
-        <button
-          className="pause"
-          aria-label={
-            paused ? "Play currency carousel" : "Pause currency carousel"
-          }
-          onClick={() => set(!paused)}
-        >
-          <span aria-hidden="true" className={paused ? "rail-play" : "rail-pause"} />
-        </button>
-      </div>
-    </section>
-  );
-}
 function Tickets() {
   return (
     <div className="art" aria-hidden="true">
@@ -259,46 +208,22 @@ export function Landing({ standalone = false }: { standalone?: boolean }) {
       <div className="cloud">
         <Header />
         <section className="wrap center" aria-label="Zyra for merchants">
-          <h1>
-            Who’s paid?
-            <br />
-            <em>Who needs a reminder?</em>
-          </h1>
-          <p>
-            Send invoices for MoMo, card and crypto payments. See who still owes
-            you at a glance.
-          </p>
+          <h1>Invoices and payments</h1>
+          <p>Send invoices and track mobile money, card, cash and USDC payments in Ghana.</p>
           <div className="actions line">
             <Start />
             <a className="btn" href="#how">
               How it works
             </a>
           </div>
-          <a className="net" href="#stellar">
-            Explore USDC on{" "}
-            <b>
-              <Stellar /> Stellar
-            </b>{" "}
-            <ChevronRight size={17} />
-          </a>
           <Sales />
         </section>
       </div>
       <main>
-        <CurrencyRail />
+        <div id="payments" />
         <section className="wrap hero" id="how">
           <div>
-            <div className="pill">
-              <span className="flag" aria-hidden="true">
-                <svg viewBox="0 0 10 10" width="8" height="8" fill="currentColor"><path d="M5 0 6.2 3.6H10L7 5.9 8.1 9.5 5 7.3 1.9 9.5 3 5.9 0 3.6H3.8Z"/></svg>
-              </span>{" "}
-              Built for businesses in Ghana
-            </div>
-            <h2>“Do you take MoMo?”</h2>
-            <p>
-              Say yes with a link. Send an invoice in the same WhatsApp chat
-              where your customer placed the order.
-            </p>
+            <h2>How to send an invoice</h2>
             <ol>
               {[
                 "Enter the amount and pick a payment method.",
@@ -308,17 +233,12 @@ export function Landing({ standalone = false }: { standalone?: boolean }) {
                 <li key={s}>{s}</li>
               ))}
             </ol>
-            <Start dark />
           </div>
           <Tickets />
         </section>
         <section className="features" id="features">
           <div className="wrap section-pad">
-            <h2>
-              From the first order
-              <br />
-              to the last sale of the day.
-            </h2>
+            <h2>Sales tools</h2>
             <div className="steps">
               <article>
                 <span className="step-art invoice-art" aria-hidden="true" />
@@ -372,29 +292,7 @@ export function Landing({ standalone = false }: { standalone?: boolean }) {
             <span className="coin third" />
           </div>
         </section>
-        <section className="wrap section-pad reasons" id="why">
-          <div>
-            <h2>Why choose Zyra?</h2>
-            <span className="reasons-art" aria-hidden="true" />
-          </div>
-          <ol>
-            <li>
-              <h3>Keep the sale in the chat</h3>
-              <p>Send a link on WhatsApp. Your customer can pay from their
-                phone without creating a Zyra account.</p>
-            </li>
-            <li>
-              <h3>Check the payment before you deliver</h3>
-              <p>See whether an online invoice is paid or still pending,
-                even when a customer sends you a screenshot.</p>
-            </li>
-            <li>
-              <h3>Spend less time matching payments</h3>
-              <p>Keep cash sales and online payments together. Filter by
-                date and export your records when it’s time to do the books.</p>
-            </li>
-          </ol>
-        </section>
+        <div id="why" />
         <section className="wrap section-pad faq" id="faq">
           <h2>
             Before you
@@ -421,12 +319,12 @@ export function Landing({ standalone = false }: { standalone?: boolean }) {
             <div className="footer-brand">
               <Logo />
               <p>Invoicing and payments for businesses in Ghana.</p>
-              <Start dark />
+
             </div>
             <nav aria-label="Product">
               <h3>Product</h3>
               <a href="#how">How it works</a>
-              <a href="#why">Why choose Zyra?</a>
+
               <a href="#features">Invoicing</a>
               <a href="#stellar">USDC on Stellar</a>
               <Link href={accounts}>Sign in</Link>

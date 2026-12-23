@@ -1,5 +1,6 @@
 "use client";
 
+import { useHydrated } from "@/hooks/use-hydrated";
 import { createContext, useContext, useEffect, useState } from "react";
 
 type Theme = "dark" | "light";
@@ -13,21 +14,18 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("dark");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-    // Check for saved theme preference or default to dark
-    const savedTheme = localStorage.getItem("theme") as Theme;
-    if (savedTheme) {
-      setTheme(savedTheme);
+  const mounted = useHydrated();
+  const [theme, setTheme] = useState<Theme>(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem("theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
     }
-  }, []);
+  });
 
   useEffect(() => {
     if (mounted) {
-      localStorage.setItem("theme", theme);
+      try { localStorage.setItem("theme", theme); } catch { /* Storage is optional. */ }
       const root = document.documentElement;
       root.classList.remove("light", "dark");
       root.classList.add(theme);

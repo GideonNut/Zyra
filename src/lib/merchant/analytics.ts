@@ -1,3 +1,4 @@
+import {cedisMinor,saleMargin} from "./profit";
 import type { Invoice } from "../invoice-filtering";
 
 export const dayMs = 86400000;
@@ -42,7 +43,7 @@ export function summarize(
     const stamp = Date.parse((paid && invoice.paidAt) || invoice.createdAt);
     const amount =
       asset === "GHS"
-        ? BigInt(Math.round(Number(invoice.amount) * 100))
+        ? cedisMinor(invoice.amount)
         : BigInt(invoice.amount);
     const method =
       invoice.paymentMethod === "mobile_money"
@@ -102,18 +103,7 @@ export function summarize(
       items.length &&
       items.every((item) => item.costPrice != null)
     ) {
-      const margin =
-        amount -
-        BigInt(invoice.taxMinor || 0) -
-        BigInt(
-          Math.round(
-            items.reduce(
-              (sum, item) =>
-                sum + Number(item.quantity) * Math.round(item.costPrice! * 100),
-              0,
-            ),
-          ),
-        );
+      const margin = saleMargin(items,amount-BigInt(invoice.taxMinor||0));
       profit += margin;
       bucket.profit += margin;
       costed++;

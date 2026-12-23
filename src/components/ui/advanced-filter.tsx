@@ -39,11 +39,10 @@ const STATUS_OPTIONS = [
   { value: "paid", label: "Paid", color: "bg-green-100 text-green-800" },
   { value: "partial", label: "Part paid", color: "bg-blue-100 text-blue-800" },
   { value: "unpaid", label: "Unpaid", color: "bg-yellow-100 text-yellow-800" },
-  { value: "pending", label: "Pending", color: "bg-blue-100 text-blue-800" },
 ];
 
 const PAYMENT_METHOD_OPTIONS = [
-  { value: "mobile_money", label: "Mobile Money", icon: <Smartphone aria-hidden="true" size={16} /> },
+  { value: "mobile_money", label: "Mobile money", icon: <Smartphone aria-hidden="true" size={16} /> },
   { value: "card", label: "Card", icon: <CreditCard aria-hidden="true" size={16} /> },
   { value: "cash", label: "Cash", icon: <Cash aria-hidden="true" size={16} /> },
   { value: "crypto", label: "Crypto", icon: <Wallet aria-hidden="true" size={16} /> },
@@ -91,7 +90,6 @@ export function AdvancedFilter({
   };
 
   const activeFiltersCount = 
-    (filters.search ? 1 : 0) +
     filters.status.length +
     filters.paymentMethod.length +
     (filters.dateRange.from || filters.dateRange.to ? 1 : 0) +
@@ -107,7 +105,7 @@ export function AdvancedFilter({
           aria-label="Search invoices" placeholder="Search invoices"
           value={filters.search}
           onChange={(e) => updateFilter("search", e.target.value)}
-          className="pl-10"
+          className="pl-10" type="search"
         />
       </div>
 
@@ -126,20 +124,20 @@ export function AdvancedFilter({
         )}
         <Popover open={isOpen} onOpenChange={setIsOpen}>
           <PopoverTrigger asChild>
-            <Button variant="outline" className="gap-2">
+            <Button aria-label="Filters" variant="outline" className="gap-2">
               <Filter className="h-4 w-4" />
               Filters
               {activeFiltersCount > 0 && (
-                <Badge variant="secondary" className="ml-1">
+                <Badge variant="secondary" aria-hidden className="ml-1">
                   {activeFiltersCount}
                 </Badge>
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-96 max-w-[94vw] max-h-[80dvh] overflow-y-auto rounded-2xl p-4" align="start">
+          <PopoverContent className="work invoice-filters w-96 max-w-[94vw] max-h-[80dvh] overflow-y-auto rounded-2xl p-4" align="start">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="font-semibold">Advanced Filters</h3>
+                <h3 className="font-semibold">Filters</h3>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -150,7 +148,7 @@ export function AdvancedFilter({
                   className="h-8 px-2"
                 >
                   <X className="h-4 w-4 mr-1" />
-                  Clear All
+                  Clear all
                 </Button>
               </div>
 
@@ -171,6 +169,7 @@ export function AdvancedFilter({
                   {STATUS_OPTIONS.map((status) => (
                     <Button
                       key={status.value}
+                      aria-pressed={filters.status.includes(status.value)}
                       variant={filters.status.includes(status.value) ? "default" : "outline"}
                       size="sm"
                       onClick={() => toggleStatus(status.value)}
@@ -185,13 +184,14 @@ export function AdvancedFilter({
                 </div>
               </div>
 
-              {/* Payment Method Filter */}
+              {/* Payment method Filter */}
               <div className="space-y-2">
-                <Label>Payment Method</Label>
+                <Label>Payment method</Label>
                 <div className="flex flex-wrap gap-2">
                   {paymentMethods.map((method) => (
                     <Button
                       key={method.value}
+                      aria-pressed={filters.paymentMethod.includes(method.value)}
                       variant={filters.paymentMethod.includes(method.value) ? "default" : "outline"}
                       size="sm"
                       onClick={() => togglePaymentMethod(method.value)}
@@ -204,9 +204,9 @@ export function AdvancedFilter({
                 </div>
               </div>
 
-              {/* Date Range Filter */}
+              {/* Date range Filter */}
               <div className="space-y-2">
-                <Label>Date Range</Label>
+                <Label>Date range</Label>
                 <div className="grid grid-cols-2 gap-2">
                   <Popover>
                     <PopoverTrigger asChild>
@@ -276,9 +276,9 @@ export function AdvancedFilter({
                 </div>
               </div>
 
-              {/* Amount Range Filter */}
+              {/* Amount range Filter */}
               <div className="space-y-2">
-                <Label>Amount Range</Label>
+                <Label>Amount range</Label>
                 <div className="grid grid-cols-2 gap-2">
                   <Input
                     type="number"
@@ -308,65 +308,36 @@ export function AdvancedFilter({
           </PopoverContent>
         </Popover>
 
-        {/* Active Filters Display */}
         {activeFiltersCount > 0 && (
-          <div className="flex flex-wrap gap-1 ml-2">
-            {filters.search && (
-              <Badge variant="secondary" className="gap-1">
-                Search: {filters.search}
-                <X 
-                  className="h-3 w-3 cursor-pointer" 
-                  onClick={() => updateFilter("search", "")}
-                />
-              </Badge>
-            )}
+          <div className="applied-filters">
             {filters.status.map(status => (
-              <Badge key={status} variant="secondary" className="gap-1">
-                {STATUS_OPTIONS.find(s => s.value === status)?.label}
-                <X 
-                  className="h-3 w-3 cursor-pointer" 
-                  onClick={() => toggleStatus(status)}
-                />
-              </Badge>
+              <button type="button" key={status} onClick={()=>toggleStatus(status)}>
+                {STATUS_OPTIONS.find(s=>s.value===status)?.label}
+                <span className="sr-only"> remove filter</span><X size={14} aria-hidden/>
+              </button>
             ))}
             {filters.paymentMethod.map(method => (
-              <Badge key={method} variant="secondary" className="gap-1">
-                {paymentMethods.find(m => m.value === method)?.icon}
-                {paymentMethods.find(m => m.value === method)?.label}
-                <X 
-                  className="h-3 w-3 cursor-pointer" 
-                  onClick={() => togglePaymentMethod(method)}
-                />
-              </Badge>
+              <button type="button" key={method} onClick={()=>togglePaymentMethod(method)}>
+                {paymentMethods.find(m=>m.value===method)?.label}
+                <span className="sr-only"> remove filter</span><X size={14} aria-hidden/>
+              </button>
             ))}
             {(filters.dateRange.from || filters.dateRange.to) && (
-              <Badge variant="secondary" className="gap-1">
-                Date: {filters.dateRange.from && format(filters.dateRange.from, "MMM dd")}
-                {filters.dateRange.from && filters.dateRange.to && " - "}
-                {filters.dateRange.to && format(filters.dateRange.to, "MMM dd")}
-                <X 
-                  className="h-3 w-3 cursor-pointer" 
-                  onClick={() => updateFilter("dateRange", { from: undefined, to: undefined })}
-                />
-              </Badge>
+              <button type="button" onClick={()=>updateFilter("dateRange", {})}>
+                {filters.dateRange.from && "From "+format(filters.dateRange.from,"d MMM yyyy")}
+                {filters.dateRange.to && " to "+format(filters.dateRange.to,"d MMM yyyy")}
+                <span className="sr-only"> remove date filter</span><X size={14} aria-hidden/>
+              </button>
             )}
             {(filters.amountRange.min || filters.amountRange.max) && (
-              <Badge variant="secondary" className="gap-1">
-                Amount: {filters.amountRange.min || "0"} - {filters.amountRange.max || "∞"}
-                <X 
-                  className="h-3 w-3 cursor-pointer" 
-                  onClick={() => updateFilter("amountRange", { min: "", max: "" })}
-                />
-              </Badge>
+              <button type="button" onClick={()=>updateFilter("amountRange",{min:"",max:""})}>
+                Amount <span className="sr-only">remove filter</span><X size={14} aria-hidden/>
+              </button>
             )}
             {filters.customer && (
-              <Badge variant="secondary" className="gap-1">
-                Customer: {filters.customer}
-                <X 
-                  className="h-3 w-3 cursor-pointer" 
-                  onClick={() => updateFilter("customer", "")}
-                />
-              </Badge>
+              <button type="button" onClick={()=>updateFilter("customer","")}>
+                Customer <span className="sr-only">remove filter</span><X size={14} aria-hidden/>
+              </button>
             )}
           </div>
         )}

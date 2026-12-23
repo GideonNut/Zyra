@@ -1,6 +1,6 @@
 "use client";
+import { PaymentCheck, Loading } from "@/design-system/feedback";
 import {
-  CheckCircle2,
   CreditCard,
   LockKeyhole,
   Smartphone,
@@ -8,8 +8,8 @@ import {
   ArrowUpRight,
 } from "@/design-system/icons";
 import { money } from "@/lib/merchant/analytics";
-import { BrandLine, Profile } from "@/components/workspace";
-import { useEffect, useState } from "react";
+import { BrandLine } from "@/components/workspace";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   ConnectButton,
@@ -56,6 +56,26 @@ export default function Page() {
   const { id } = useParams<{ id: string }>();
   return <Checkout key={id} id={id} />;
 }
+function OrderTitle({title}: {title:string}) {
+  const [expanded,setExpanded] = useState(false);
+  const [clipped,setClipped] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(()=>{
+    const node=ref.current;
+    if(!node || expanded) return;
+    const measure=()=>setClipped(node.scrollHeight > node.clientHeight + 1);
+    const observer=new ResizeObserver(measure);
+    observer.observe(node);
+    measure();
+    return ()=>observer.disconnect();
+  },[title,expanded]);
+  return <div className="order-title">
+    <p ref={ref} id="order-title" data-expanded={expanded}>{title}</p>
+    {(clipped || expanded) && <button type="button" aria-controls="order-title" aria-expanded={expanded}
+      onClick={()=>setExpanded(!expanded)}>{expanded?"Show less":"Show more"}</button>}
+  </div>;
+}
+
 function Checkout({ id }: { id: string }) {
   const account = useActiveAccount(),
     wallet = useActiveWallet();
@@ -174,19 +194,12 @@ function Checkout({ id }: { id: string }) {
       >
         {order ? (
           <>
-            <header className="work-identity">
-              <Profile name={order.business} />
-              <div>
-                <p className="text-sm text-muted-foreground">
-                  {order.business}
-                </p>
-                <h1 className="text-xl font-semibold">{order.title}</h1>
-              </div>
-            </header>
+            <header><h1>{order.business}</h1></header>
             <div className="work-bill">
               <span>{order.paid ? "Amount paid" : "Invoice total"}</span>
               <p>{money(BigInt(order.amount), order.asset)}</p>
             </div>
+            <OrderTitle title={order.title}/>
             <div className="receipt-details">
               {(order.discountMinor||order.taxMinor)&&<div><span>Subtotal</span><strong>{money(BigInt(order.amount)+BigInt(order.discountMinor||0)-BigInt(order.taxMinor||0),order.asset)}</strong></div>}
               {order.discountMinor&&<div><span>Discount</span><strong>−{money(BigInt(order.discountMinor),order.asset)}</strong></div>}
@@ -231,7 +244,7 @@ function Checkout({ id }: { id: string }) {
             {order.paid ? (
               <>
                 <p role="status" className="flex items-center gap-2">
-                  <CheckCircle2 size={18} />
+                  <PaymentCheck />
                   Payment received
                 </p>
                 {order.note && <p className="text-center">{order.note}</p>}
@@ -314,7 +327,7 @@ function Checkout({ id }: { id: string }) {
             {order.started && <InvoiceProof reference={id} paid={order.paid} />}
           </>
         ) : (
-          !error && <p>Opening invoice…</p>
+          !error && <Loading>Opening invoice…</Loading>
         )}
         {error && <p role="alert">{error}</p>}
       </section>

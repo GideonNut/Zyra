@@ -40,7 +40,7 @@ export const command = z.discriminatedUnion("action", [
       .regex(/^-?\d{1,12}(\.\d{1,6})?$/)
       .refine((v) => Number(v) !== 0),
     reason: title,
-  }),
+  }).refine(({delta,reason}) => !delta.startsWith("-") || reason.toLowerCase() !== "restock"),
   z
     .strictObject({
       action: z.literal("invoice"),

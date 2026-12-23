@@ -38,7 +38,7 @@ export default function UnsubscribePage() {
           text: data.error || "Failed to unsubscribe. Please try again.",
         });
       }
-    } catch (error) {
+    } catch {
       setMessage({
         type: "error",
         text: "An error occurred. Please try again later.",

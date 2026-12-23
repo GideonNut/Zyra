@@ -1,10 +1,11 @@
+import {overview, invoiceRequest, invoiceRead, dayReport, formatOverview} from "./invoice-reads.mjs";
 import { staffRequest, setAccess } from "./staff.mjs";
 import { provisioner } from "./crossmint.mjs";
 import { verificationService } from "./didit.mjs";
 import { revoke } from "../../src/db/merchant-session.ts";
 import { z } from "zod";
 import { requestBody } from "../../src/db/merchant-command.ts";
-import { dailyReport, dayOf, decimal } from "../../src/lib/merchant/report.ts";
+import { dayOf } from "../../src/lib/merchant/report.ts";
 import { shopConfig } from "./runtime.mjs";
 import { onboarding, startKyc } from "./onboarding.mjs";
 import { accounts } from "./accounts.mjs";
@@ -72,7 +73,7 @@ export async function createShop(pool, deliver, provider, createWallet) {
   const verify = provider && verificationService(pool, provider);
   const provision = provisioner(pool, createWallet);
   const { signup, review, activate } = onboarding(pool, deliver, provider);
-  async function view(db, ctx, day) {
+  async function view(db, ctx, day, focus = null) {
     const { permissions, role, name, session } = ctx;
     const has = (p) => permissions.includes(p);
     if (
@@ -81,6 +82,7 @@ export async function createShop(pool, deliver, provider, createWallet) {
       (!has("shifts.close") || day !== dayOf(Date.now()))
     )
       throw new AccessError(403);
+    if(day) return dayReport(db,ctx,day);
     // A single statement keeps the stock, payment and closure views consistent.
     const {
       rows: [data],
@@ -125,79 +127,21 @@ export async function createShop(pool, deliver, provider, createWallet) {
  'variant',(select attributes->>'label' from zyra.product_variants where product_id=p.id),'minimum',p.minimum_stock,'priceMinor',p.price::text,'price',p.price/100.0,'costPrice',case when $7 then p.cost/100.0 end,'quantity',coalesce(sum(b.on_hand),0))
  from zyra.products p left join zyra.inventory_balances b on b.product_id=p.id
  where $4 and p.book_id=$1 group by p.id order by p.name) products,
- array(select jsonb_build_object('id',i.id,'createdBy',authors.contact_email,'title',i.title,'dueDate',i.due_date,'reference',i.reference,'createdAt',i.created_at,'allowPartial',i.allow_partial,'taxMinor',i.tax::text,'discountMinor',i.discount::text,
- 'receipts',p.receipts,'remainingMinor',(i.amount-coalesce(p.paid,0))::text,
- 'paidAt',case when p.paid=i.amount then p.confirmed_at end,'transactionId',case when $8 and i.method='crypto' then p.provider_tx end,'asset',i.asset,'fee',coalesce(p.fee,0)::text,'decimals',a.decimals,'units',i.amount::text,'method',i.method,
- 'items',array(select jsonb_build_object('id',l.product_id,'name',l.name,'price',l.unit_price/100.0,'quantity',l.quantity,'costPrice',case when $7 then l.unit_cost/100.0 end) from zyra.invoice_items l where l.invoice_id=i.id order by l.position))
- from zyra.invoices i join zyra.assets a on a.book_id=i.book_id and a.code=i.asset cross join lateral (
-   select max(confirmed_at) confirmed_at,max(provider_tx) provider_tx,sum(amount) paid,sum(fee) fee,
-     jsonb_agg(jsonb_build_object('reference',case when i.allow_partial then provider_reference else i.reference end,
-       'time',confirmed_at,'amount',amount::text,'fee',coalesce(fee,0)::text) order by confirmed_at,id) receipts
-   from zyra.payments where invoice_id=i.id and state='confirmed'
- ) p
- left join authors on authors.invoice_id=i.id::text
- where $5 and i.book_id=$1 and ($11 or i.id::text in
-   (select invoice_id from zyra.invoice_authors where business_id=$3 and actor=$9::uuid::text)) order by i.created_at desc) invoices,
- array(select jsonb_build_object('closedAt',closed_at,'snapshot',snapshot) from zyra.daily_closures where $6 and book_id=$1 order by day desc) closures`,
+ ${overview}`,
       [
         ctx.book,
         ctx.owner,
         ctx.business,
-        !day && has("stock.read"),
-        !!day || has("sales.read"),
-        !!day,
+        has("stock.read"),
+        has("sales.read"),
+        focus,
         has("stock.manage") && role !== "staff",
-        !day && role === "owner",
+        role === "owner",
         ctx.actor,
-        !day && has("staff.manage"),
+        has("staff.manage"),
         has("reports.read"),
       ],
     );
-    if (day) {
-      const entries = data.invoices.flatMap((i) => {
-        const rows = [...(i.receipts || [])];
-        if (!i.paidAt)
-          rows.push({
-            reference: i.reference,
-            time: i.createdAt,
-            amount: i.remainingMinor,
-            fee: "0",
-            unpaid: true,
-          });
-        return rows.map((row) => ({
-          id: row.reference,
-          time: row.time,
-          amount: row.amount,
-          fee: row.fee,
-          decimals: i.decimals,
-          currency: i.asset,
-          status: row.unpaid ? "unpaid" : "paid",
-          method: {
-            cash: "Cash",
-            manual_mobile_money: "Manual MoMo",
-            card: "Card",
-            mobile_money: "Mobile money",
-            crypto: "USDC",
-          }[i.method],
-        }));
-      });
-      const byId = new Map(entries.map((row) => [row.id, row]));
-      const closed = data.closures.map(({ closedAt, snapshot: s }) => {
-        const rows = s.references.map((id) => byId.get(id));
-        const totals = dailyReport(
-          s.day,
-          rows.map((row) => ({ ...row, time: s.day })),
-          [],
-        ).totals;
-        return { day: s.day, closedAt, rows, totals };
-      });
-      return {
-        canClose: has("shifts.close"),
-        name,
-        report: dailyReport(day, entries, closed),
-        history: has("reports.read") ? closed.map((r) => r.day) : [],
-      };
-    }
     return {
       session,
       receiptBrand: { accent: data.receipt_accent, note: data.receipt_note },
@@ -224,36 +168,9 @@ export async function createShop(pool, deliver, provider, createWallet) {
       verification:
         role === "owner" ? (data.kyc ?? { state: "new", id: null }) : undefined,
       products: data.products,
-      invoices: data.invoices.map(({ units, items, method, ...i }) => {
-        const amount = decimal(units, i.decimals);
-        const crypto = method === "crypto";
-        const online = crypto || method === "card" || method === "mobile_money";
-        return {
-          ...i,
-          amount: crypto ? units : amount,
-          currency: i.asset,
-          ...(online ? { checkoutPath: "/checkout/" + i.reference } : {}),
-          ...(crypto
-            ? {
-                destinationToken: {
-                  symbol: "USDC",
-                  decimals: i.decimals,
-                  name: i.asset,
-                  chainId: i.asset === "USDC-Base" ? 84532 : 0,
-                  address: "",
-                },
-              }
-            : {}),
-          paymentMethod:
-            method === "manual_mobile_money" ? "mobile_money" : method,
-          status: i.paidAt ? "Paid" : "Unpaid",
-          metadata: {
-            original_amount: Number(amount),
-            original_currency: i.asset,
-            selectedItems: items,
-          },
-        };
-      }),
+      invoices:formatOverview(data.invoices),
+      summary:data.summary,
+      focused:data.focused ? formatOverview([data.focused])[0] : undefined,
     };
   }
   function snapshot(token) {
@@ -285,6 +202,10 @@ export async function createShop(pool, deliver, provider, createWallet) {
         command: z.strictObject({ action: z.literal("refreshKyc") }),
       }).parse(body);
       return sync("refreshKyc");
+    }
+    if (["ledger","watch"].includes(body?.command?.action)) {
+      const {command} = invoiceRequest.parse(body);
+      return withMerchant(pool, token, session, (db,ctx)=> invoiceRead(db,ctx,command));
     }
     const { command, key } = input.parse(body);
     if (command.action === "startKyc") {
@@ -404,10 +325,10 @@ export async function createShop(pool, deliver, provider, createWallet) {
               "update zyra.invoices set due_date=$1 where id=$2 and book_id=$3 and due_date is null",
               [command.dueDate, invoiceId, ctx.book],
             );
-          return { ...(await view(db, ctx)), createdInvoiceId: invoiceId };
+          return { ...(await view(db, ctx, undefined, invoiceId)), createdInvoiceId: invoiceId };
         }
       }
-      return view(db, ctx, command.day);
+      return view(db, ctx, command.day, command.invoiceId ?? null);
     });
   }
   return { login, logout, snapshot, run, signup, review };

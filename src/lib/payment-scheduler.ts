@@ -18,15 +18,15 @@ export async function runWithLease(
   const deadline = Date.now() + 35000;
   const claim = await db.runTransaction(async tx => {
     const previous = (await tx.get(ref)).data();
-    if (previous && previous.expires > Date.now()) return null;
+    if (previous && Number(previous.expires) > Date.now()) return null;
     tx.set(ref, { owner, expires: Date.now() + 90000 }, { merge: true });
-    return { cursor: previous?.cursor };
+    return { cursor: typeof previous?.cursor === "string" ? previous.cursor : undefined };
   });
   if (!claim) return "busy";
 
-  let cursor = claim.cursor;
+  let cursor: string | null | undefined = claim.cursor;
   try {
-    const next = await run(deadline, cursor);
+    const next = await run(deadline, cursor ?? undefined);
     // Browser-triggered batches must not reset the daily recovery cursor.
     if (!scoped) cursor = next || null;
     return "completed";

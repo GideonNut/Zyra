@@ -28,7 +28,7 @@ interface AddressManagerProps {
 
 export function AddressManager({ companySlug }: AddressManagerProps) {
   const [addresses, setAddresses] = useState<CompanyAddress[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
   const [newAddress, setNewAddress] = useState('');
   const [addressType, setAddressType] = useState<'blockchain' | 'physical'>('blockchain');
@@ -36,25 +36,26 @@ export function AddressManager({ companySlug }: AddressManagerProps) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadAddresses = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/companies/${companySlug}/addresses`);
-      if (res.ok) {
+  const loadAddresses = useCallback((signal?: AbortSignal) => {
+    return fetch(`/api/companies/${companySlug}/addresses`, { signal })
+      .then(async res => {
+        if (!res.ok) throw new Error("Address request failed");
         const data = await res.json();
-        setAddresses(data.addresses || []);
-      }
-    } catch (err) {
-      console.error('Error loading addresses:', err);
-      setError('Failed to load addresses');
-    } finally {
-      setLoading(false);
-    }
+        if (!signal?.aborted) setAddresses(data.addresses || []);
+      })
+      .catch(() => {
+        if (!signal?.aborted) setError('Failed to load addresses');
+      })
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, [companySlug]);
 
   useEffect(() => {
-    loadAddresses();
-  }, [companySlug, loadAddresses]);
+    const controller = new AbortController();
+    void loadAddresses(controller.signal);
+    return () => controller.abort();
+  }, [loadAddresses]);
 
   async function addAddress() {
     if (!newAddress.trim()) {

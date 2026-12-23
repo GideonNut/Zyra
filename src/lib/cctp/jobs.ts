@@ -37,7 +37,7 @@ async function advance(job: Pending, deadline: number, drainBacklog = false) {
   const claimedPoll = await paymentStore().runTransaction(async tx => {
     const ref = transfers().doc(job.id);
     const current = (await tx.get(ref)).data();
-    if (!current?.pending || current.nextCheck > Date.now()) return false;
+    if (!current?.pending || Number(current.nextCheck) > Date.now()) return false;
     if ("attempt" in job) {
       if (current.state !== "confirming" || current.attempt !== job.attempt) return false;
     } else if (current.hash !== job.hash || current.mint !== job.mint) return false;
@@ -59,7 +59,7 @@ async function advance(job: Pending, deadline: number, drainBacklog = false) {
         if (current?.state !== "confirming" || current.attempt !== job.attempt) return;
         if (result.hash) {
           const next = { id: job.id, receiver: job.receiver, amount: job.amount, payer: job.payer, hash: result.hash,
-            pending: true, state: "attesting", created: current.created };
+            pending: true, state: "attesting", created: Number(current.created) };
           tx.set(ref, next);
           return next;
         }
@@ -68,7 +68,7 @@ async function advance(job: Pending, deadline: number, drainBacklog = false) {
           tx.update(ref, { pending: false, state: "review", hash: result.review });
         } else if (result.expired || result.reverted) {
           tx.update(ref, { pending: false, state: result.reverted ? "reverted" : "expired" });
-        } else if (result.cursor !== undefined && result.cursor > current.cursor) {
+        } else if (result.cursor !== undefined && result.cursor > Number(current.cursor)) {
           tx.update(ref, { cursor: result.cursor });
           return { cursor: result.cursor };
         }

@@ -14,32 +14,38 @@ import { DisconnectButton } from "@/components/disconnect-button";
 import { Button } from "@/components/ui/button";
 import Home from "../../page";
 
+import { useHydrated } from "@/hooks/use-hydrated";
+
 export default function CompanyPage() {
+  const { slug } = useBrand();
+  return <CompanySignIn key={slug} />;
+}
+
+function CompanySignIn() {
   const { brand, slug } = useBrand();
   const { theme } = useTheme();
   const connecting = useIsAutoConnecting();
   const account = useActiveAccount();
-  const [isClient, setIsClient] = useState(false);
-
-  const [invitation, setInvitation] = useState("");
+  const isClient = useHydrated();
+  const storageKey = "zyra-owner:" + slug;
+  const [invitation, setInvitation] = useState(() => {
+    if (!ownerInvitationsEnabled || typeof window === "undefined") return "";
+    return /^#owner=([a-f0-9]{64})$/.exec(location.hash)?.[1] || sessionStorage.getItem(storageKey) || "";
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const storageKey = "zyra-owner:" + slug;
 
   useEffect(() => {
     const match = /^#owner=([a-f0-9]{64})$/.exec(location.hash);
     if (!ownerInvitationsEnabled) {
       if (match) history.replaceState(history.state, "", location.pathname + location.search);
       sessionStorage.removeItem(storageKey);
-      setIsClient(true);
       return;
     }
     if (match) {
       sessionStorage.setItem(storageKey, match[1]);
       history.replaceState(history.state, "", location.pathname + location.search);
     }
-    setInvitation(sessionStorage.getItem(storageKey) || "");
-    setIsClient(true);
   }, [storageKey]);
 
   function dismiss() {
@@ -135,19 +141,19 @@ export default function CompanyPage() {
               
               <div className="grid grid-cols-2 gap-3">
                 <ConnectButton id="io.metamask" variant="outline" className="flex items-center justify-center gap-2 h-10 px-3">
-                  <img src="https://upload.wikimedia.org/wikipedia/commons/3/36/MetaMask_Fox.svg" alt="MetaMask" className="w-5 h-5" />
+                  <Image unoptimized width={20} height={20} src="https://upload.wikimedia.org/wikipedia/commons/3/36/MetaMask_Fox.svg" alt="MetaMask" className="w-5 h-5" />
                   MetaMask
                 </ConnectButton>
                 <ConnectButton id="com.coinbase.wallet" variant="outline" className="flex items-center justify-center gap-2 h-10 px-3">
-                  <img src="https://avatars.githubusercontent.com/u/18060234?s=280&v=4" alt="Coinbase" className="w-5 h-5 rounded" />
+                  <Image unoptimized width={20} height={20} src="https://avatars.githubusercontent.com/u/18060234?s=280&v=4" alt="Coinbase" className="w-5 h-5 rounded" />
                   Coinbase
                 </ConnectButton>
                 <ConnectButton id="io.rabby" variant="outline" className="flex items-center justify-center gap-2 h-10 px-3">
-                  <img src="https://rabby.io/assets/images/logo-128.png" alt="Rabby" className="w-5 h-5 rounded" />
+                  <Image unoptimized width={20} height={20} src="https://rabby.io/assets/images/logo-128.png" alt="Rabby" className="w-5 h-5 rounded" />
                   Rabby
                 </ConnectButton>
                 <ConnectButton id="me.rainbow" variant="outline" className="flex items-center justify-center gap-2 h-10 px-3">
-                  <img src="https://rainbow.me/favicon.ico" alt="Rainbow" className="w-5 h-5 rounded" />
+                  <Image unoptimized width={20} height={20} src="https://rainbow.me/favicon.ico" alt="Rainbow" className="w-5 h-5 rounded" />
                   Rainbow
                 </ConnectButton>
               </div>

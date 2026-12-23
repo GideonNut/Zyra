@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 type Proof = { state: "issued" | "pending" | "settled" | "review"; issue?: string; settlement?: string };
 
 export function InvoiceProof({ reference, paid }: { reference: string; paid: boolean }) {
-  const [proof, setProof] = useState<Proof>();
+  const [result, setResult] = useState<{ reference: string; paid: boolean; proof: Proof }>();
+  const proof = result?.reference === reference && result.paid === paid ? result.proof : undefined;
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -17,7 +18,7 @@ export function InvoiceProof({ reference, paid }: { reference: string; paid: boo
         if (response.ok) {
           const next: Proof = await response.json();
           if (stopped) return;
-          setProof(next);
+          setResult({ reference, paid, proof: next });
           if (next.state === "settled" || next.state === "review" || (!paid && next.state === "issued")) return;
         }
       } catch {
@@ -25,7 +26,6 @@ export function InvoiceProof({ reference, paid }: { reference: string; paid: boo
       }
       if (!stopped && ++attempts < 24) timer = setTimeout(check, 10000);
     }
-    setProof(undefined);
     void check();
     return () => { stopped = true; clearTimeout(timer); };
   }, [reference, paid]);

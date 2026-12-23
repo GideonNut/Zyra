@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import { useMemo, useCallback } from "react";
 import { CoinsIcon } from "@/design-system/icons";
 import { Badge } from "@/components/ui/badge";
@@ -88,7 +90,7 @@ export function SingleNetworkSelector(props: {
         <div className="flex justify-between gap-4">
           <span className="flex grow gap-2 truncate text-left">
             {image ? (
-              <img
+              <Image unoptimized width={20} height={20}
                 alt=""
                 className={cn("size-5 rounded-full object-contain")}
                 src={image}

@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import { CoinsIcon } from "@/design-system/icons";
 import { useCallback, useMemo, useState, useEffect } from "react";
 import { type ThirdwebClient, Bridge } from "thirdweb";
@@ -131,7 +133,7 @@ export function TokenSelector(props: {
         <div className="flex items-center justify-between gap-4">
           <span className="flex grow gap-2 truncate text-left">
             {image ? (
-              <img
+              <Image unoptimized width={20} height={20}
                 alt=""
                 className={cn("size-5 rounded-full object-contain")}
                 src={image}

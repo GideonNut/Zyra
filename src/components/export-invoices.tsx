@@ -14,6 +14,8 @@ import {
 
 interface ExportInvoicesProps {
   invoices: Invoice[];
+  loadAll?:()=>Promise<Invoice[]>;
+  total?:number;
   className?: string;
 }
 
@@ -40,7 +42,7 @@ interface InvoiceData {
   usdValue?: string;
 }
 
-export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
+export function ExportInvoices({ invoices, className, loadAll, total=invoices.length }: ExportInvoicesProps) {
   const [isExporting, setIsExporting] = useState(false);
   const [exportFormat, setExportFormat] = useState<"csv" | "excel" | null>(
     null,
@@ -101,7 +103,7 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
   const exportToCSV = async () => {
     setIsExporting(true);
     try {
-      const normalizedData = invoices.map(normalizeInvoiceData);
+      const normalizedData = (loadAll ? await loadAll() : invoices).map(normalizeInvoiceData);
 
       // CSV headers and their corresponding data keys
       const csvFields = [
@@ -180,7 +182,7 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
       // Dynamic import for XLSX
       const XLSX = await import("xlsx");
 
-      const normalizedData = invoices.map(normalizeInvoiceData);
+      const normalizedData = (loadAll ? await loadAll() : invoices).map(normalizeInvoiceData);
 
       // Create workbook and worksheet
       const wb = XLSX.utils.book_new();
@@ -278,7 +280,7 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
     }
   };
 
-  if (invoices.length === 0) {
+  if (total === 0) {
     return (
       <Button variant="outline" className={className} disabled>
         <Download className="h-4 w-4 mr-2" />
@@ -299,15 +301,15 @@ export function ExportInvoices({ invoices, className }: ExportInvoicesProps) {
           ) : (
             <>
               <Download className="h-4 w-4 mr-2" />
-              Export ({invoices.length})
+              Export ({total})
             </>
           )}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-72 space-y-2" align="end">
         <h3 className="font-semibold">
-          Export {invoices.length}{" "}
-          {invoices.length === 1 ? "invoice" : "invoices"}
+          Export {total}{" "}
+          {total === 1 ? "invoice" : "invoices"}
         </h3>
         <p className="text-sm text-muted-foreground">
           Only invoices matching your current filters are included.

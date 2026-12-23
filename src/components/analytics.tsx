@@ -1,6 +1,7 @@
 "use client";
 import { SelectControl } from "@/design-system/select";
-import { useState } from "react";
+import { useDay, useOption } from "./view-options";
+import { useState, useMemo } from "react";
 import { money, summarize } from "@/lib/merchant/analytics";
 import type { Invoice } from "@/lib/invoice-filtering";
 import { Button } from "./ui/button";
@@ -8,13 +9,14 @@ import { Download } from "@/design-system/icons";
 
 export function Analytics({ invoices }: { invoices: Invoice[] }) {
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
-  const [end, setEnd] = useState(today),
-    [days, setDays] = useState(7),
-    [asset, setAsset] = useState("GHS");
-  const [metric, setMetric] = useState<"sales" | "profit">("sales");
-  const data = summarize(invoices, asset, end, days);
+  const [end, setEnd] = useDay("ending", today);
+  const [period, setPeriod] = useOption("period","7",["14","30"]);
+  const days = Number(period);
+  const [asset, setAsset] = useOption("asset","GHS",["USDC-Base","USDC-Stellar"]);
+  const [metric, setMetric] = useOption("trend","sales",["profit"]);
+  const data = useMemo(() => summarize(invoices, asset, end, days),[invoices,asset,end,days]);
   const showProfit = asset === "GHS" && data.costed > 0;
-  const key = showProfit ? metric : "sales";
+  const key = showProfit && metric === "profit" ? "profit" : "sales";
   const amount = (units: bigint) => money(units, asset);
   const date = (s: string) =>
     new Date(s).toLocaleDateString("en-GB", {
@@ -84,7 +86,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
           Period
           <SelectControl
             value={String(days)}
-            onChange={(value) => setDays(Number(value))}
+            onChange={setPeriod}
             options={[7, 14, 30].map((n) => ({
               value: String(n),
               label: n + " days",
@@ -108,12 +110,12 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
       <div className="insight-cards">
         <article className="work-card">
           <span>Confirmed sales</span>
-          <strong>{amount(data.sales)}</strong>
-          <small>{data.count} payments</small>
+          <strong data-wide={amount(data.sales).length > 11}>{amount(data.sales)}</strong>
+          <small>{data.count} {data.count === 1 ? "payment" : "payments"}</small>
         </article>
         <article className="work-card">
           <span>Gross profit</span>
-          <strong>{showProfit ? amount(data.profit) : "—"}</strong>
+          <strong data-wide={showProfit && amount(data.profit).length > 9}>{showProfit ? amount(data.profit) : "—"}</strong>
           <small>
             {showProfit
               ? data.costed +
@@ -124,7 +126,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
         </article>
         <article className="work-card">
           <span>Outstanding</span>
-          <strong>{amount(data.outstanding)}</strong>
+          <strong data-wide={amount(data.outstanding).length > 9}>{amount(data.outstanding)}</strong>
           <small>Unpaid invoices created in period</small>
         </article>
       </div>
@@ -132,7 +134,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
         <div className="daily-heading">
           <div>
             <h2>{key === "sales" ? "Sales" : "Gross profit"} trend</h2>
-            <p className="sub">
+            {(key === "profit" || delta !== null) && <p className="sub">
               {key === "profit"
                 ? "Sales with recorded item costs only"
                 : (delta === null
@@ -145,7 +147,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
                   days +
                   " days. Previous total " +
                   amount(data.previous)}
-            </p>
+            </p>}
           </div>
           {showProfit && (
             <div className="daily-controls">
@@ -172,6 +174,10 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
               className="trend"
               style={{ backgroundPosition: "0 " + 100 * (high / range) + "%" }}
             >
+              <svg aria-hidden="true" viewBox={`0 0 ${days} 100`} preserveAspectRatio="none">
+                <polyline points={values.map((value,i)=>`${i+.5},${96-92*(value-low)/range}`).join(" ")}
+                  fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+              </svg>
               {data.buckets.map((r, i) => (
                 <button
                   key={r.day}
@@ -185,10 +191,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
                     data-loss={values[i] < 0}
                     data-focus={focus.day === r.day}
                     style={{
-                      bottom:
-                        (100 * (Math.min(0, values[i]) - low)) / range + "%",
-                      height:
-                        Math.max(1, (100 * Math.abs(values[i])) / range) + "%",
+                      bottom: 4 + 92 * (values[i] - low) / range + "%",
                     }}
                   />
                 </button>
@@ -203,7 +206,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
           <p className="daily-empty">No confirmed payments in this period.</p>
         )}
       </section>
-      <div className="insight-pair">
+      {!!data.methods.length && <div className="insight-pair">
         <section className="work-card">
           <h2>Payment methods</h2>
           {data.methods.map(([method, total]) => (
@@ -215,9 +218,9 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
               <progress value={Number(total)} max={Number(data.sales) || 1} />
             </div>
           ))}
-          {!data.count && <p className="daily-empty">No payments recorded.</p>}
+
         </section>
-        <section className="work-card">
+        {!!data.products.length && <section className="work-card">
           <h2>Top products</h2>
           {data.products.map((p, i) => (
             <div key={i} className="management-row">
@@ -228,11 +231,8 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
               </strong>
             </div>
           ))}
-          {!data.products.length && (
-            <p className="daily-empty">No itemised sales in this period.</p>
-          )}
-        </section>
-      </div>
+        </section>}
+      </div>}
     </div>
   );
 }

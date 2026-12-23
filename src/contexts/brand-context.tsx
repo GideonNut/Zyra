@@ -102,18 +102,16 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
   const brand = loaded && loaded.slug === slug ? loaded.brand : undefined;
   const refreshBrand = useCallback(async () => {
     const request = ++version.current;
-    if (!slug) {
-      setLoaded(undefined);
-      return;
-    }
-    try {
-      const api = await fetch(`/api/brands/${slug}`, { cache: "no-store" });
-      const response = api.ok ? api : await fetch(`/brands/${slug}/brand.json`, { cache: "no-store" });
-      const data: Brand | undefined = response.ok ? await response.json() : undefined;
-      if (request === version.current) setLoaded(data ? { slug, brand: data } : undefined);
-    } catch {
-      if (request === version.current) setLoaded(undefined);
-    }
+    if (!slug) return;
+    return fetch(`/api/brands/${slug}`, { cache: "no-store" })
+      .then(api => api.ok ? api : fetch(`/brands/${slug}/brand.json`, { cache: "no-store" }))
+      .then(response => response.ok ? response.json() : undefined)
+      .then((data: Brand | undefined) => {
+        if (request === version.current) setLoaded(data ? { slug, brand: data } : undefined);
+      })
+      .catch(() => {
+        if (request === version.current) setLoaded(undefined);
+      });
   }, [slug]);
 
   useEffect(() => { void refreshBrand(); }, [refreshBrand]);

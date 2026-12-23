@@ -1,4 +1,5 @@
 "use client";
+import { CopyLabel, FeedbackLabel, Loading, InlineNotice } from "@/design-system/feedback";
 import { pesewas, useTerms } from "./invoice-terms";
 import { SelectControl } from "@/design-system/select";
 import {
@@ -6,22 +7,23 @@ import {
   LayoutDashboard,
   BarChart3,
   Wallet,
-  Copy,
   ReceiptText,
   Plus,
-  Search,
   Shield,
-  CreditCard,
-  SlidersHorizontal,
+  ChevronRight,
   ChevronDown,
 } from "@/design-system/icons";
+import { useOption } from "./view-options";
 import { invoiceNotices } from "@/lib/merchant/notifications";
-import { Analytics } from "./analytics";
+import dynamic from "next/dynamic";
+import { useInvoices, usePaymentRefresh, type Overview } from "./use-invoices";
+import { minor, productOptions } from "./stock-fields";
+const Stock = dynamic(()=>import("./stock"),{loading:()=> <Loading>Loading stock…</Loading>});
+const Analytics = dynamic(()=>import("./analytics").then(m=>m.Analytics));
+const ImportBusiness = dynamic(()=>import("./import-business"),{ssr:false,loading:()=> <Loading>Loading account linking…</Loading>});
 import { money } from "@/lib/merchant/analytics";
-import { useActiveAccount } from "thirdweb/react";
-import { ConnectButton, WalletConnectButton } from "./connect-button";
-import { DisconnectButton } from "./disconnect-button";
-import { useState, useEffect, useRef } from "react";
+import { cedisMinor } from "@/lib/merchant/profit";
+import { useState, useEffect, useMemo, useRef } from "react";
 import type { Brand, InventoryItem } from "@/contexts/brand-context";
 import type { Invoice } from "@/lib/invoice-filtering";
 import { Button } from "@/components/ui/button";
@@ -37,7 +39,7 @@ import {
 
 import { hosted, shopApi } from "@/lib/merchant/shop-api";
 const connected = hosted || process.env.NEXT_PUBLIC_LOCAL_PROVIDERS === "1";
-type Product = InventoryItem & {
+export type Product = InventoryItem & {
   sku: string;
   priceMinor: string;
   minimum?: number;
@@ -47,6 +49,8 @@ type Product = InventoryItem & {
 };
 type Snapshot = {
   createdInvoiceId?: string;
+  summary?: Overview;
+  focused?: Invoice;
   receiptBrand?: { accent?: string; note?: string };
   preferences?: { category: string; accent?: string; note?: string };
   preferredMethod?: string;
@@ -77,16 +81,9 @@ type Snapshot = {
   products: Product[];
   invoices: Invoice[];
 };
-type Shop = ReturnType<typeof useLocalShop>;
+export type Shop = ReturnType<typeof useLocalShop>;
 
-// Other tabs must drop their cached business data on sign-in or sign-out.
-function sessionChanged() {
-  const channel = new BroadcastChannel("zyra-local-session");
-  channel.postMessage("changed");
-  channel.close();
-  location.replace("/");
-}
-
+import {sessionChanged,authPost} from "./shop-session";
 export function useLocalSessionRefresh() {
   useEffect(() => {
     const channel = new BroadcastChannel("zyra-local-session");
@@ -111,7 +108,7 @@ export function useLocalShop() {
   const pending = useRef(new Map<string, string>());
   useEffect(() => {
     const controller = new AbortController();
-    fetch(shopApi, { signal: controller.signal })
+    fetch(shopApi, { cache:"no-store", signal: controller.signal })
       .then((r) => {
         if (controller.signal.aborted) return;
         if (r.status === 401 || r.status === 403) {
@@ -128,54 +125,7 @@ export function useLocalShop() {
       });
     return () => controller.abort();
   }, []);
-  useEffect(() => {
-    if (!hosted || !data || busy) return;
-    const refs = data.invoices
-      .filter((i) => i.checkoutPath && i.status === "Unpaid")
-      .map((i) => i.reference);
-    if (!refs.length) return;
-    let stopped = false,
-      index = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        if (document.visibilityState !== "hidden") {
-          const batch = refs.slice(index, index + 10);
-          index = index + 10 >= refs.length ? 0 : index + 10;
-          await fetch("/api/payments/resume", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ refs: batch, watch: batch }),
-          });
-          const res = await fetch(shopApi, { cache: "no-store" });
-          if (stopped) return;
-          if (res.status === 401 || res.status === 403) {
-            location.reload();
-            return;
-          }
-          if (res.ok) {
-            const next: Snapshot = await res.json();
-            if (
-              !stopped &&
-              next.session === data?.session &&
-              next.invoices.some(
-                (i) => refs.includes(i.reference) && i.status === "Paid",
-              )
-            )
-              setData(next);
-          }
-        }
-      } catch {
-        /* Retry after a transient network failure. */
-      }
-      if (!stopped) timer = setTimeout(refresh, 20000);
-    }
-    void refresh();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [data, busy]);
+  usePaymentRefresh(data,busy,hosted && !!data?.permissions.includes("sales.read"),setData);
   async function run(
     command: { action: string; [field: string]: unknown },
     saved?: (data: Snapshot) => void,
@@ -224,134 +174,12 @@ export function useLocalShop() {
       setBusy(false);
     }
   }
-  // Keep the inbox current without polling hidden tabs or overwriting a newer mutation.
-  useEffect(() => {
-    if (!data || busy) return;
-    const controller = new AbortController();
-    let loading = false;
-    async function updateInbox() {
-      if (loading || document.hidden || location.hash !== "#notifications")
-        return;
-      loading = true;
-      try {
-        const response = await fetch(shopApi, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        if (response.status === 401 || response.status === 403) {
-          location.reload();
-          return;
-        }
-        if (!response.ok) return;
-        const next: Snapshot = await response.json();
-        if (controller.signal.aborted || location.hash !== "#notifications")
-          return;
-        if (next.session !== data?.session) {
-          location.reload();
-          return;
-        }
-        setData((previous) => (previous === data ? next : previous));
-      } catch {
-        /* The next visible refresh will retry. */
-      } finally {
-        loading = false;
-      }
-    }
-    const timer = setInterval(updateInbox, 60000);
-    document.addEventListener("visibilitychange", updateInbox);
-    window.addEventListener("hashchange", updateInbox);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", updateInbox);
-      window.removeEventListener("hashchange", updateInbox);
-    };
-  }, [data, busy]);
-  const brand: Brand | undefined = data
-    ? {
-        id: "local",
-        name: data.name,
-        salesDashboardMode: true,
-        inventory: { enabled: true, items: data.products },
-      }
-    : undefined;
+  const brand = useMemo<Brand|undefined>(()=>data ? {
+      id:"local",name:data.name,salesDashboardMode:true,
+      inventory:{enabled:true,items:data.products}
+    }:undefined,[data]);
   const can = (permission: string) => !!data?.permissions.includes(permission);
   return { data, brand, run, error, busy, setError, signedOut, can };
-}
-
-function ImportBusiness({
-  email,
-  kind,
-  expanded,
-}: {
-  email: string;
-  kind: string;
-  expanded: boolean;
-}) {
-  const account = useActiveAccount();
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState(false);
-  return (
-    <details open={expanded} className="rounded-lg border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">
-        Link an existing business with WalletConnect or email
-      </summary>
-      <div className="grid gap-3 pt-3">
-        <p>
-          Connect your original account once to link its existing businesses to{" "}
-          {email}. Future sign-ins use email.
-        </p>
-        {!account ? (
-          <>
-            <ConnectButton id="email" isEmailSignIn>
-              Use original email
-            </ConnectButton>
-            <ConnectButton id="io.metamask" variant="outline">
-              MetaMask
-            </ConnectButton>
-            <WalletConnectButton />
-          </>
-        ) : (
-          <>
-            <p>
-              Only approve if you control both accounts. This gives that email
-              access to all businesses linked to your original account.
-            </p>
-            <Button
-              disabled={pending}
-              onClick={async () => {
-                setPending(true);
-                setFailure(false);
-                try {
-                  const { message, ...fields } = await authPost("link", {
-                    owner: account.address.toLowerCase(),
-                    kind,
-                  });
-                  const signature = await account.signMessage({ message });
-                  await authPost("link", { ...fields, signature });
-                  sessionChanged();
-                } catch {
-                  setFailure(true);
-                } finally {
-                  setPending(false);
-                }
-              }}
-            >
-              Confirm ownership
-            </Button>
-            <DisconnectButton />
-          </>
-        )}
-        {failure && (
-          <p role="alert">
-            Couldn’t link this account. Check that you used the original account
-            and try again.
-          </p>
-        )}
-      </div>
-    </details>
-  );
 }
 
 function LocalRegistration({
@@ -751,18 +579,6 @@ function LocalVerification({ shop }: { shop: Shop }) {
   );
 }
 
-async function authPost(action: string, body: object = {}) {
-  const response = await fetch(shopApi + "/" + action, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (response.status === 429) throw new Error("rate-limit");
-  if (response.status >= 500) throw new Error("unavailable");
-  if (!response.ok) throw new Error();
-  return response.json();
-}
-
 function ProviderLogin({ recovery }: { recovery: boolean }) {
   const realEmail = hosted || process.env.NEXT_PUBLIC_LOCAL_EMAIL === "1";
   const [remaining, setRemaining] = useState(0);
@@ -774,7 +590,7 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
     );
     return () => clearTimeout(timer);
   }, [remaining]);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(false);
   const [email, setEmail] = useState("");
   const [register, setRegister] = useState("");
   const [busy, setBusy] = useState(false);
@@ -798,17 +614,10 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
     );
   return (
     <main className="work-card space-y-5" data-code={!!email}>
-      <div
-        className="journey"
-        aria-label={email ? "Step 2 of 2" : "Step 1 of 2"}
-      >
-        <span data-active>Email</span>
-        <span data-active={!!email}>Confirmation</span>
-      </div>
       <h1 className="text-2xl font-semibold">
         {email ? "Enter your code" : "Sign in or register"}
       </h1>
-      <p className="text-sm text-muted-foreground">
+      {(email || !realEmail) && <p className="text-sm text-muted-foreground">
         {realEmail
           ? email
             ? `We sent a six-digit code to ${email}. It expires in five minutes.`
@@ -818,7 +627,7 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
               email +
               "."
             : "Use a fictional email. Codes go to the local test inbox."}
-      </p>
+      </p>}
       <form
         className="grid gap-4"
         onSubmit={async (event) => {
@@ -832,7 +641,7 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
               await authPost("send", { email: address });
               setEmail(address);
               setRemaining(30);
-              setNotice("");
+              setNotice(false);
             } else {
               await authPost("verify", { email, otp: form.get("otp") });
               await resume();
@@ -881,9 +690,9 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
           </label>
         )}
         {error && <p role="alert">{error}</p>}
-        {!error && notice && <p role="status">{notice}</p>}
+        <InlineNotice visible={!error && notice}>New code sent. Use the most recent code.</InlineNotice>
         <Button disabled={busy}>
-          {busy ? "Please wait…" : email ? "Verify code" : "Send code"}
+          <FeedbackLabel active={busy} idle={email ? "Verify code" : "Send code"} feedback="Please wait…" />
         </Button>
         {email && (
           <Button
@@ -893,11 +702,11 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
             onClick={async () => {
               setBusy(true);
               setError("");
-              setNotice("");
+              setNotice(false);
               try {
                 await authPost("send", { email });
                 setRemaining(30);
-                setNotice("New code sent. Use the most recent code.");
+                setNotice(true);
               } catch {
                 setError(
                   "Could not send another code. Wait a minute and try again.",
@@ -917,7 +726,7 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
             disabled={busy}
             onClick={() => {
               setEmail("");
-              setNotice("");
+              setNotice(false);
               setError("");
             }}
           >
@@ -1000,20 +809,10 @@ function CodeLogin() {
     </main>
   );
 }
-function minor(value: string, decimals = 2) {
-  const [whole, fraction = ""] = value.split(".");
-  return BigInt(whole + fraction.padEnd(decimals, "0")).toString();
-}
 const businessTypes = [
   { value: "individual", label: "Individual" },
   { value: "registered", label: "Registered business" },
 ];
-function productOptions(products: Product[]) {
-  return products.map((p) => ({
-    value: p.sku,
-    label: p.name + " at GH₵" + p.price + " (" + p.quantity + " in stock)",
-  }));
-}
 export function ShopSignOut({ shop }: { shop: Shop }) {
   return (
     <Button
@@ -1171,10 +970,12 @@ export function LocalTools({
 }
 
 export function LocalInvoice({
+  onEdit,
   shop,
   done,
 }: {
   shop: Shop;
+  onEdit: () => void;
   done: (i?: Invoice) => void;
 }) {
   const [method, setMethod] = useState(shop.data?.preferredMethod || "cash");
@@ -1199,6 +1000,10 @@ export function LocalInvoice({
   return (
     <form
       className="space-y-4"
+      onChangeCapture={onEdit}
+      onClickCapture={event => {
+        if ((event.target as Element).closest("button, [role=option]")) onEdit();
+      }}
       onSubmit={async (e) => {
         e.preventDefault();
         const fields = new FormData(e.currentTarget);
@@ -1225,7 +1030,7 @@ export function LocalInvoice({
             },
             (result) =>
               done(
-                result.invoices.find((i) => i.id === result.createdInvoiceId),
+                result.focused ?? result.invoices.find((i) => i.id === result.createdInvoiceId),
               ),
           )
         )
@@ -1237,7 +1042,7 @@ export function LocalInvoice({
         <SelectControl
           name="method"
           value={method}
-          onChange={setMethod}
+          onChange={value => { onEdit(); setMethod(value); }}
           options={methods}
         />
       </label>
@@ -1265,11 +1070,12 @@ export function LocalInvoice({
               Product {index + 1}
               <SelectControl
                 value={line.sku}
-                onChange={(sku) =>
+                onChange={(sku) => {
+                  onEdit();
                   setLines(
                     lines.map((l, n) => (n === index ? { ...l, sku } : l)),
-                  )
-                }
+                  );
+                }}
                 options={productOptions(
                   products.filter(
                     (p) => p.sku === line.sku || available.includes(p),
@@ -1364,7 +1170,11 @@ export function LocalInvoice({
         className="w-full"
         disabled={shop.busy || (!cryptoPayment && !!terms.error)}
       >
-        {shop.busy ? "Saving…" : "Save invoice"}
+        <FeedbackLabel active={shop.busy} idle="Save invoice" feedback="Saving…" />
+      </Button>
+      <Button type="button" className="w-full" variant="outline" disabled={shop.busy}
+        onClick={() => { if (window.confirm("Discard this invoice draft?")) done(); }}>
+        Discard draft
       </Button>
     </form>
   );
@@ -1411,6 +1221,11 @@ export function Management({
     | "business"
     | "analytics";
 }) {
+  const purpose = section==="analytics"||section==="settlements"||section==="notifications"?section:null;
+  const history = useInvoices(shop.data,shop.can("sales.read")?purpose:null);
+  if(purpose&&history.loading)return <Loading>Loading {purpose}…</Loading>;
+  if(purpose&&history.failed)return <Button onClick={history.retry}>Try loading {purpose} again</Button>;
+  if(purpose && shop.data)shop={...shop,data:{...shop.data,invoices:history.rows}};
   if (section === "notifications")
     return <Notifications shop={shop} openInvoice={openInvoice} />;
   if (section === "analytics" && shop.data)
@@ -1430,24 +1245,19 @@ export function Management({
               href="#business"
               aria-current={section === "business" ? "page" : undefined}
             >
-              <Settings size={18} />
               Profile
             </a>
             <a
               href="#payments"
               aria-current={section === "payments" ? "page" : undefined}
             >
-              <CreditCard size={18} />
-              {verification.state === "approved"
-                ? "Payments"
-                : "Enable payments"}
+              Payments
             </a>
             <a
               href="#settlements"
               aria-current={section === "settlements" ? "page" : undefined}
             >
-              <ReceiptText size={18} />
-              Settlement history
+              Settlements
             </a>
           </nav>
         )}
@@ -1466,7 +1276,8 @@ export function Management({
 }
 
 function Team({ shop }: { shop: Shop }) {
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useOption("team","All",["Active","Pending","Suspended"]);
+  const [limit,setLimit] = useState(10);
   const [search, setSearch] = useState("");
   const [remove, setRemove] = useState("");
   const owner = shop.data?.role === "owner";
@@ -1523,11 +1334,12 @@ function Team({ shop }: { shop: Shop }) {
         {!shop.data?.team.length && (
           <p className="daily-empty">No additional team members yet.</p>
         )}
-        {members.map((member) => (
-          <div className="management-row" key={member.email}>
+        {members.slice(0,limit).map((member) => (
+          <details className="management-row team-member" key={member.email} name="team-editor">
+            <summary>
             <span className="break-all">
               {member.email}
-              <small className="flex gap-3">
+              <small className="member-state">
                 <span className="capitalize">{member.role}</span>
                 <span>
                   {member.pending
@@ -1537,9 +1349,12 @@ function Team({ shop }: { shop: Shop }) {
                       : "Active"}
                 </span>
               </small>
+            </span>
+            <ChevronDown size={18} aria-hidden/>
+            </summary>
               {!member.pending && (
                 <small>
-                  {member.sales} sales · {member.activity} recorded actions
+                  {member.sales} {member.sales === 1 ? "sale" : "sales"}, {member.activity} {member.activity === 1 ? "recorded action" : "recorded actions"}
                 </small>
               )}
               {member.pending && member.expires && (
@@ -1551,7 +1366,6 @@ function Team({ shop }: { shop: Shop }) {
                   GMT
                 </small>
               )}
-            </span>
             {(owner || member.role === "staff") && (
               <div className="daily-controls flex-wrap">
                 {!member.pending && (
@@ -1593,8 +1407,9 @@ function Team({ shop }: { shop: Shop }) {
                 </Button>
               </div>
             )}
-          </div>
+          </details>
         ))}
+        {members.length > limit && <Button variant="outline" onClick={()=>setLimit(limit+10)}>Show more</Button>}
         {shop.error && <p role="alert">{shop.error}</p>}
       </section>
       <Panel
@@ -1625,7 +1440,7 @@ function Team({ shop }: { shop: Shop }) {
           if (!v) setEditing(null);
         }}
         title={editing?.email ? "Edit access" : "Invite member"}
-        hint="Team members must sign in with this email within 48 hours. Changing a role ends their active session."
+        hint={editing?.email ? "Changing a role ends the current session." : undefined}
       >
         <form
           className="grid gap-3"
@@ -1687,440 +1502,6 @@ function Team({ shop }: { shop: Shop }) {
   );
 }
 
-function Stock({ shop }: { shop: Shop }) {
-  const products = shop.data?.products ?? [];
-  const manage = shop.can("stock.manage");
-  const categories = Array.from(
-    new Set(products.map((p) => p.category).filter((c): c is string => !!c)),
-  ).sort();
-  const [category, setCategory] = useState("");
-  const [parent, setParent] = useState<Product>();
-  function categoryField(current = "") {
-    return (
-      <label>
-        Category
-        <Input
-          list="category-options"
-          name="category"
-          maxLength={60}
-          defaultValue={current}
-          placeholder="Choose or enter a category"
-        />
-        <datalist id="category-options">
-          {categories.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-      </label>
-    );
-  }
-  const [editing, setEditing] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [details, setDetails] = useState<Product>();
-  const [level, setLevel] = useState("All");
-  const [delta, setDelta] = useState("");
-  const selected = products.find((p) => p.sku === editing);
-  const adjust = !!editing;
-  function state(p: Product) {
-    return !Number(p.quantity)
-      ? "Out of stock"
-      : Number(p.quantity) <= Number(p.minimum || 0)
-        ? "Low stock"
-        : "In stock";
-  }
-  const filtered = products.filter(
-    (p) =>
-      (!category || category === p.category) &&
-      (level === "All" || state(p) === level) &&
-      (p.name + " " + p.sku).toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  function edit(sku: string, base?: Product) {
-    setParent(base);
-    shop.setError("");
-    setDelta("");
-    setEditing(sku);
-  }
-  return (
-    <div className="daily">
-      <div className="daily-heading">
-        <SectionHeading title={manage ? "Manage stock" : "Inventory"} />
-        {manage && (
-          <Button onClick={() => edit("")}>
-            <Plus />
-            New product
-          </Button>
-        )}
-      </div>
-      <section>
-        <div className="daily-strip">
-          <strong className="flex flex-wrap gap-3">
-            <span>
-              {products.length} {products.length === 1 ? "product" : "products"}
-            </span>
-            <span>
-              {products
-                .reduce((n, p) => n + Number(p.quantity ?? 0), 0)
-                .toLocaleString("en-GH", { maximumFractionDigits: 6 })}{" "}
-              units
-            </span>
-          </strong>
-          <label className="stock-search">
-            <Search size={18} />
-            <Input
-              type="search"
-              placeholder="Search products or SKU"
-              aria-label="Search products or SKU"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="work-card daily-transactions">
-          <div className="catalog-top">
-            <h2>Products</h2>
-            {categories.length > 0 && (
-              <SelectControl
-                aria-label="Filter by category"
-                value={category}
-                onChange={setCategory}
-                options={[
-                  { value: "", label: "All categories" },
-                  ...categories.map((c) => ({ value: c, label: c })),
-                ]}
-              />
-            )}
-          </div>
-          <div className="work-filters-row stock-filters">
-            {["All", "Low stock", "Out of stock", "In stock"].map((v) => (
-              <Button
-                key={v}
-                variant={level === v ? "default" : "outline"}
-                aria-pressed={level === v}
-                onClick={() => setLevel(v)}
-              >
-                <span>{v}</span>
-                <span className="stock-count">
-                  {
-                    products.filter(
-                      (p) =>
-                        (!category || category === p.category) &&
-                        (v === "All" || state(p) === v),
-                    ).length
-                  }
-                </span>
-              </Button>
-            ))}
-          </div>
-          {!filtered.length && (
-            <p className="daily-empty">
-              {query || level !== "All"
-                ? "No matching products."
-                : "No products in stock yet."}
-            </p>
-          )}
-          {filtered.map((p) => (
-            <div key={p.id} className="management-row catalog-row">
-              <div className="product-name">
-                <span>
-                  <Package size={22} />
-                </span>
-                <div>
-                  <strong>{p.name}</strong>
-                  <small className="sku-detail">
-                    <span>{p.sku}</span>
-                    {p.category && <span>{p.category}</span>}
-                  </small>
-                </div>
-              </div>
-              <div>
-                <small>Unit price</small>GH₵
-                {Number(p.price).toLocaleString("en-GH", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-              </div>
-              <div>
-                <small
-                  className={state(p) === "In stock" ? "" : "work-warning"}
-                >
-                  {state(p)}
-                </small>
-                {p.quantity ?? 0}
-              </div>
-              {manage && (
-                <div className="daily-controls">
-                  {!p.parentSku && (
-                    <Button variant="outline" onClick={() => edit("", p)}>
-                      <Plus />
-                      Add variant
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      shop.setError("");
-                      setDetails(p);
-                    }}
-                  >
-                    Edit product
-                  </Button>
-                  <Button variant="outline" onClick={() => edit(p.sku)}>
-                    <SlidersHorizontal />
-                    Adjust stock
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-      {manage && (
-        <Panel
-          open={!!details}
-          onOpenChange={(v) => {
-            if (!v) setDetails(undefined);
-          }}
-          title="Edit product"
-        >
-          {details && (
-            <form
-              key={details.id}
-              className="grid gap-4"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = new FormData(e.currentTarget);
-                if (
-                  await shop.run({
-                    action: "editProduct",
-                    sku: details.sku,
-                    name: form.get("name"),
-                    category: form.get("category"),
-                    priceMinor: minor(String(form.get("price"))),
-                    minimum: form.get("minimum"),
-                  })
-                )
-                  setDetails(undefined);
-              }}
-            >
-              <label>
-                Product name
-                <Input
-                  required
-                  maxLength={160}
-                  name="name"
-                  defaultValue={details.name}
-                />
-              </label>
-              {categoryField(details.category)}
-              <label>
-                Unit price (GHS)
-                <Input
-                  required
-                  name="price"
-                  inputMode="decimal"
-                  pattern="[0-9]+([.][0-9]{1,2})?"
-                  defaultValue={details.price}
-                />
-              </label>
-              <label>
-                Low stock at
-                <Input
-                  required
-                  name="minimum"
-                  inputMode="numeric"
-                  pattern="[0-9]{1,12}"
-                  defaultValue={details.minimum ?? 0}
-                />
-              </label>
-              {shop.error && <p role="alert">{shop.error}</p>}
-              <Button disabled={shop.busy}>Save product</Button>
-            </form>
-          )}
-        </Panel>
-      )}
-      {manage && (
-        <Panel
-          open={editing !== null}
-          onOpenChange={(v) => {
-            if (!v) setEditing(null);
-          }}
-          title={
-            adjust ? "Adjust stock" : parent ? "Add variant" : "New product"
-          }
-          hint={
-            adjust ? "Enter a negative quantity to remove units." : parent?.name
-          }
-        >
-          <form
-            key={String(adjust)}
-            className="space-y-3"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const form = e.currentTarget;
-              const fields = new FormData(form);
-              const field = (name: string) => String(fields.get(name)).trim();
-              const sku = field("sku");
-              const saved = await shop.run(
-                adjust
-                  ? {
-                      action: "adjust",
-                      sku,
-                      delta: field("delta"),
-                      reason: field("reason"),
-                    }
-                  : {
-                      action: "product",
-                      sku,
-                      name: parent
-                        ? parent.name
-                            .slice(0, 159 - field("variant").length)
-                            .trimEnd() +
-                          " " +
-                          field("variant")
-                        : field("name"),
-                      ...(parent
-                        ? { parentSku: parent.sku, variant: field("variant") }
-                        : { category: field("category") }),
-                      minimum: field("minimum"),
-                      opening: field("opening"),
-                      priceMinor: minor(field("price")),
-                      costMinor: minor(field("cost")),
-                    },
-              );
-              if (saved) {
-                form.reset();
-                if (!adjust) {
-                  setQuery("");
-                  setCategory("");
-                  setLevel("All");
-                }
-                setEditing(null);
-              }
-            }}
-          >
-            {adjust ? (
-              <>
-                <label>
-                  Product
-                  <SelectControl
-                    name="sku"
-                    required
-                    value={editing ?? ""}
-                    onChange={edit}
-                    options={productOptions(products)}
-                  />
-                </label>
-                <label>
-                  Quantity change
-                  <Input
-                    name="delta"
-                    required
-                    type="number"
-                    step="0.000001"
-                    min={-Number(selected?.quantity ?? 0)}
-                    value={delta}
-                    onChange={(e) => setDelta(e.target.value)}
-                  />
-                </label>
-                <p className="work-inset" role="status">
-                  Current stock {selected?.quantity ?? 0}
-                  <br />
-                  After adjustment{" "}
-                  {Number(
-                    (Number(selected?.quantity ?? 0) + Number(delta)).toFixed(
-                      6,
-                    ),
-                  )}
-                </p>
-                <label>
-                  Reason
-                  <Input name="reason" required defaultValue="Restock" />
-                </label>
-              </>
-            ) : (
-              <>
-                {parent ? (
-                  <label>
-                    Variant
-                    <Input
-                      name="variant"
-                      required
-                      maxLength={60}
-                      placeholder="e.g. Large, blue"
-                    />
-                  </label>
-                ) : (
-                  <>
-                    <label>
-                      Product name
-                      <Input name="name" required maxLength={160} />
-                    </label>
-                    {categoryField()}
-                  </>
-                )}
-                <label>
-                  SKU
-                  <Input name="sku" maxLength={64} required />
-                </label>
-                <div className="stock-fields">
-                  <label>
-                    Unit price (GHS)
-                    <Input
-                      name="price"
-                      inputMode="decimal"
-                      required
-                      defaultValue={parent?.price}
-                      pattern="[0-9]{1,12}([.][0-9]{1,2})?"
-                    />
-                  </label>
-                  <label>
-                    Unit cost (GHS)
-                    <Input
-                      name="cost"
-                      inputMode="decimal"
-                      required
-                      defaultValue="0"
-                      pattern="[0-9]{1,12}([.][0-9]{1,2})?"
-                    />
-                  </label>
-                  <label>
-                    Opening stock
-                    <Input
-                      name="opening"
-                      inputMode="numeric"
-                      required
-                      defaultValue="0"
-                      pattern="[0-9]{1,12}"
-                    />
-                  </label>
-                  <label>
-                    Low stock at
-                    <Input
-                      name="minimum"
-                      inputMode="numeric"
-                      required
-                      defaultValue={parent?.minimum ?? 0}
-                      pattern="[0-9]{1,12}"
-                    />
-                  </label>
-                </div>
-              </>
-            )}
-            {shop.error && <p role="alert">{shop.error}</p>}
-            <Button className="w-full" disabled={shop.busy}>
-              {adjust
-                ? "Save adjustment"
-                : parent
-                  ? "Save variant"
-                  : "Save product"}
-            </Button>
-          </form>
-        </Panel>
-      )}
-    </div>
-  );
-}
-
 const methods = [
   ["cash", "Cash"],
   ["manual_mobile_money", "Manual MoMo"],
@@ -2133,17 +1514,17 @@ function BusinessSettings({ shop }: { shop: Shop }) {
   const data = shop.data!;
   const [accent, setAccent] = useState(data.preferences?.accent || "blue");
   const [note, setNote] = useState(data.preferences?.note || "");
-  const [status, setStatus] = useState("");
+  const [saved, setSaved] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [ended, setEnded] = useState(false);
   return (
     <div className="payment-layout">
       <form
         className="work-card space-y-4"
-        onChange={() => setStatus("")}
+        onChange={() => setSaved(false)}
         onSubmit={async (e) => {
           e.preventDefault();
-          setStatus("");
+          setSaved(false);
           const fields = Object.fromEntries(new FormData(e.currentTarget));
           if (
             await shop.run({
@@ -2154,7 +1535,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
               note,
             })
           )
-            setStatus("Changes saved.");
+            setSaved(true);
         }}
       >
         <h2>Business profile</h2>
@@ -2184,7 +1565,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
               <SelectControl
                 name="method"
                 defaultValue={data.preferredMethod || "cash"}
-                onChange={() => setStatus("")}
+                onChange={() => setSaved(false)}
                 options={methods}
               />
             </label>
@@ -2201,7 +1582,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
                 variant="outline"
                 onClick={() => {
                   setAccent(c);
-                  setStatus("");
+                  setSaved(false);
                 }}
               >
                 <span className="accent-dot" data-accent={c} />
@@ -2220,7 +1601,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
           />
         </label>
         <Button disabled={shop.busy}>Save changes</Button>
-        {status && <p role="status">{status}</p>}
+        <InlineNotice visible={saved}>Changes saved.</InlineNotice>
         {shop.error && <p role="alert">{shop.error}</p>}
       </form>
       <div className="space-y-4">
@@ -2256,7 +1637,7 @@ function BusinessSettings({ shop }: { shop: Shop }) {
                 </Button>
               )}
             </div>
-            {ended && <p role="status">Signed out other devices.</p>}
+            <InlineNotice visible={ended}>Signed out other devices.</InlineNotice>
             {connected && shop.can("staff.manage") && (
               <a className="zy-button" data-kind="secondary" href="#team">
                 Manage team
@@ -2302,8 +1683,7 @@ function ReceivingNetworks({ shop }: { shop: Shop }) {
                     }
                   }}
                 >
-                  <Copy />
-                  {copied === address ? "Copied" : "Copy address"}
+                  <CopyLabel copied={copied === address} label="Copy address" />
                 </Button>
                 {copied === "failed" && (
                   <p role="alert">Select the address to copy it manually.</p>
@@ -2320,7 +1700,8 @@ function ReceivingNetworks({ shop }: { shop: Shop }) {
 }
 
 function SettlementHistory({ shop }: { shop: Shop }) {
-  const [network, setNetwork] = useState("All");
+  const [network, setNetwork] = useOption("currency","All",["GHS","USDC-Stellar","USDC-Base"]);
+  const [limit,setLimit] = useState(10);
   const data = shop.data!;
   const paid = data.invoices
     .filter(
@@ -2333,7 +1714,7 @@ function SettlementHistory({ shop }: { shop: Shop }) {
   return (
     <section className="work-card settlements">
       <div className="daily-heading">
-        <h2>Online payments</h2>
+        <h2>Settlements</h2>
         <label>
           <SelectControl
             aria-label="Settlement currency"
@@ -2355,7 +1736,7 @@ function SettlementHistory({ shop }: { shop: Shop }) {
             : "No payments in this currency."}
         </p>
       )}
-      {paid.map((i) => (
+      {paid.slice(0,limit).map((i) => (
         <div className="settlement-row" key={i.id}>
           <div>
             <strong>{i.title}</strong>
@@ -2382,7 +1763,7 @@ function SettlementHistory({ shop }: { shop: Shop }) {
           <strong>
             {i.paymentMethod === "crypto"
               ? money(BigInt(i.amount), i.currency!)
-              : "GH₵" + i.amount}
+              : money(cedisMinor(i.amount), "GHS")}
           </strong>
           {i.transactionId && (
             <details>
@@ -2394,6 +1775,7 @@ function SettlementHistory({ shop }: { shop: Shop }) {
           )}
         </div>
       ))}
+      {paid.length > limit && <Button variant="outline" onClick={()=>setLimit(limit+10)}>Show more</Button>}
     </section>
   );
 }
@@ -2405,7 +1787,9 @@ function Notifications({
   shop: Shop;
   openInvoice: (invoice: Invoice) => void;
 }) {
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useOption("notice","All",["Overdue","Payment received",
+    ...(shop.can("stock.read") ? ["Stock"] : []), ...(shop.data?.verification ? ["Verification"] : [])]);
+  const [limit,setLimit] = useState(10);
   const [today, setToday] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -2429,9 +1813,9 @@ function Notifications({
         )
       : [];
   const showVerification =
-    verification && (filter === "All" || filter === "Verification");
+    verification && (verification !== "approved" || filter === "Verification") && (filter === "All" || filter === "Verification");
   return (
-    <div className="daily">
+    <div className="daily inbox">
       <SectionHeading title="Notifications" />
       <section className="work-card">
         <div className="work-filters-row">
@@ -2446,7 +1830,7 @@ function Notifications({
               key={v}
               variant={filter === v ? "default" : "outline"}
               aria-pressed={filter === v}
-              onClick={() => setFilter(v)}
+              onClick={() => {setLimit(10);setFilter(v)}}
             >
               {v}
             </Button>
@@ -2469,11 +1853,11 @@ function Notifications({
               </small>
             </div>
             <a href="#payments" className="zy-button" data-kind="secondary">
-              View payment settings
+              <span className="sr-only">View payment settings</span><ChevronRight size={18} aria-hidden/>
             </a>
           </div>
         )}
-        {list.map((n) => (
+        {list.slice(0,limit).map((n,index) => (
           <div key={n.id} className="management-row">
             <div>
               <strong className={n.kind === "Overdue" ? "work-warning" : ""}>
@@ -2482,15 +1866,16 @@ function Notifications({
               </strong>
               <small>
                 {n.invoice.title}
-                <time className="ml-3">{n.date.slice(0, 10)}</time>
+                {list[index-1]?.date.slice(0,10) !== n.date.slice(0,10) &&
+                  <time dateTime={n.date}>{n.date.slice(0,10)}</time>}
               </small>
             </div>
             <Button variant="outline" onClick={() => openInvoice(n.invoice)}>
-              View invoice
+              <span className="sr-only">View invoice</span><ChevronRight size={18} aria-hidden/>
             </Button>
           </div>
         ))}
-        {warnings.map((p) => (
+        {warnings.slice(0,Math.max(0,limit-list.length)).map((p) => (
           <div className="management-row" key={p.id}>
             <div>
               <strong>{p.name}</strong>
@@ -2499,10 +1884,11 @@ function Notifications({
               </small>
             </div>
             <a href="#stock" className="zy-button" data-kind="secondary">
-              View stock
+              <span className="sr-only">View stock</span><ChevronRight size={18} aria-hidden/>
             </a>
           </div>
         ))}
+        {list.length + warnings.length > limit && <Button variant="outline" onClick={()=>setLimit(limit+10)}>Show more</Button>}
         {!list.length && !showVerification && !warnings.length && (
           <p className="daily-empty">No notifications here yet.</p>
         )}

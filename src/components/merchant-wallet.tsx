@@ -52,7 +52,6 @@ export function useMerchantWallet(account: Account | undefined, slug = "", confi
   useEffect(() => {
     if (!key || !owner) return;
     let active = true;
-    setWallet({ key, status: "checking" });
     const task = pending.get(key) || provision(owner, slug, key).finally(() => pending.delete(key));
     pending.set(key, task);
     void task.then(result => {
@@ -63,9 +62,11 @@ export function useMerchantWallet(account: Account | undefined, slug = "", confi
     return () => { active = false; };
   }, [key, owner, slug, attempt]);
 
-  const state = key && wallet?.key === key ? wallet : undefined;
+  const state: Wallet | undefined = !key ? undefined :
+    wallet?.key === key ? wallet : { key, status: "checking" };
   async function retry() {
     if (!account || !state?.legacy || state.status !== "repair") {
+      setWallet(undefined);
       setAttempt(a => a + 1);
       return;
     }
@@ -74,6 +75,7 @@ export function useMerchantWallet(account: Account | undefined, slug = "", confi
     try {
       const { activate } = await import("@/lib/testnet-wallet");
       await activate(await recover(account, slug, state.legacy), getUsdcIssuer("testnet"));
+      setWallet(undefined);
       setAttempt(a => a + 1);
     } catch {
       setWallet(current => current?.key === key ? state : current);
