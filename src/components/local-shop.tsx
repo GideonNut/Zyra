@@ -1701,7 +1701,7 @@ function Stock({ shop }: { shop: Shop }) {
         </div>
         <div className="work-card daily-transactions">
           <h2>Products</h2>
-          <div className="work-filters-row">
+          <div className="work-filters-row stock-filters">
             {["All", "Low stock", "Out of stock", "In stock"].map((v) => (
               <Button
                 key={v}
@@ -1709,8 +1709,10 @@ function Stock({ shop }: { shop: Shop }) {
                 aria-pressed={level === v}
                 onClick={() => setLevel(v)}
               >
-                {v}
-                {products.filter((p) => v === "All" || state(p) === v).length}
+                <span>{v}</span>
+                <span className="stock-count">
+                  {products.filter((p) => v === "All" || state(p) === v).length}
+                </span>
               </Button>
             ))}
           </div>

@@ -1438,3 +1438,25 @@ body:has(.work) {
   .settlement-row > strong { grid-column: 2; max-width: 42vw }
   .settlement-row > details { grid-column: 1/-1 }
 }
+
+.stock-count {
+  min-width: 1.6em;
+  padding: 2px 5px;
+  border-radius: 99px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .work .work-filters-row.stock-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .work .stock-filters button[data-slot="button"] {
+    min-height: 44px;
+    height: auto;
+    padding-inline: 6px;
+    white-space: normal;
+    font-size: 13px;
+  }
+}
