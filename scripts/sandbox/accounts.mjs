@@ -41,7 +41,7 @@ export async function accounts(pool, deliver) {
     );
     await pool.query(
       "insert into zyra.staff(business_id,merchant_id,role) select id,$1,$2 from zyra.businesses where slug='accra'",
-      [id, role],
+      [id, {cashier:"staff",manager:"admin"}[role] ?? role],
     );
     if (role === "cashier")
       await pool.query(

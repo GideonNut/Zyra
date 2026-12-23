@@ -30,3 +30,15 @@ Run `node --env-file=.env.local --import tsx scripts/migration/checkout.mjs` for
 - Dashboard refresh and the scheduled worker retry pending verifications. Refunds and withdrawals remain out of scope. A confirmed journal records provider fees separately. Closing a day never converts USDC to cedis.
 
 [Paystack verification](https://paystack.com/docs/payments/verify-payments/) · [Paystack webhook authentication](https://paystack.com/docs/payments/webhooks/) · [Circle Stellar integration](https://developers.circle.com/cctp/references/stellar)
+
+## Merchant roles (migration 0018)
+
+Run `node --env-file=.env.local --import tsx scripts/migration/roles.mjs --check` to verify the pinned Neon branch and migration hashes and count existing assignments. Without a flag, the command rehearses the schema change in a transaction and rolls it back. For release, coordinate the database migration and app deployment. Drain old app traffic, run the same command with `--apply`, deploy the matching build and verify the team page before reopening traffic. The previous app expects the old database roles. Git pushes alone do not install this schema.
+
+- Ownership stays on the business record. Only the Owner manages Admin access, payment settings and KYC. Platform Superadmin remains separate.
+- Manager becomes Admin. Admins can manage Staff and ordinary business details, review activity, manage inventory and close sales. Suspending, removing or replacing an Admin cancels their unclaimed invitations. Existing Staff retain independent access.
+- Cashier becomes Staff. Staff manage inventory and see and record only their own invoices. The original creation event determines authorship. Invoices without one remain visible to the Owner and Admin.
+- Existing Viewer and Inventory assignments retain their restricted permissions. Only the Owner can replace them. New invitations offer Staff or Admin. Pending invitations keep their original expiry and verified-email requirement.
+- Suspension and removal end business sessions immediately. Reactivation requires a new session. Sales and audit events survive removal. Reinstating a removed member requires another invitation.
+
+Run `node --import tsx --test tests/merchant-roles.test.mjs` with local PostgreSQL binaries available through PG_BIN to rehearse the upgrade and exercise team permissions.

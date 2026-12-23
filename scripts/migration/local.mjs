@@ -83,7 +83,7 @@ export async function localPostgres({
       const journal = JSON.parse(
         readFileSync("drizzle/meta/_journal.json", "utf8"),
       );
-      journal.entries = journal.entries.filter((row) => row.idx <= 8);
+      journal.entries = journal.entries.filter((row) => row.idx <= (baseline === true ? 8 : baseline));
       writeFileSync(
         join(folder, "meta/_journal.json"),
         JSON.stringify(journal),

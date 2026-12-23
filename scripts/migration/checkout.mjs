@@ -8,19 +8,19 @@ async function migrate() {
   const dst = await target();
   assert(dst.existing);
   const { sql } = dst;
-  const files = readMigrationFiles({ migrationsFolder: "drizzle" });
+  const files = readMigrationFiles({ migrationsFolder: "drizzle" }).slice(0,18);
   const history = async () =>
     (await sql`select hash from drizzle.__drizzle_migrations order by id`).map(
       (x) => x.hash,
     );
   const hashes = await history();
-  assert([16, 18].includes(hashes.length));
+  assert([16, 18, 19].includes(hashes.length));
   assert.deepEqual(
-    hashes,
+    hashes.slice(0,18),
     files.slice(0, hashes.length).map((f) => f.hash),
   );
-  if (hashes.length === 18) {
-    console.log("All 18 migrations verified");
+  if (hashes.length >= 18) {
+    console.log("Checkout migrations verified");
     return;
   }
   const { fingerprint } = await source();

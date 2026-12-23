@@ -170,7 +170,7 @@ export const rolePermissions = z.table(
 );
 const staffRole = () => label("role").references(() => roles.code);
 const businessRole = (name: string) =>
-  check(name, sql`role in ('cashier','manager','viewer','inventory')`);
+  check(name, sql`role in ('staff','admin','viewer','inventory')`);
 export const admins = z.table(
   "admin_users",
   {
@@ -243,8 +243,10 @@ export const staff = z.table(
     role: staffRole(),
     createdAt: created(),
     disabledAt: time("disabled_at"),
+    suspended: boolean("suspended").notNull().default(false),
   },
   (t) => [
+    check("suspension_disables_access", sql`not suspended or disabled_at is not null`),
     primaryKey({ columns: [t.businessId, t.merchantId] }),
     businessRole("staff_roles"),
   ],
@@ -916,7 +918,9 @@ export const audit = z.table("audit_events", {
   action: label("action"),
   subject: label("subject"),
   createdAt: created(),
-});
+}, (t) => [
+  index("invoice_authorship").on(t.businessId, t.actor).where(sql`action='sandbox.invoice'`),
+]);
 export const imports = z.table(
   "import_map",
   {

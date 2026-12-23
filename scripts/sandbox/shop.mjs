@@ -81,17 +81,32 @@ export async function createShop(pool, deliver, provider, createWallet) {
       rows: [data],
     } = await db.query(
       `
+ with activity as (
+   select actor,count(*) as actions from zyra.audit_events where $10 and business_id=$3 group by actor
+ ), authors as (
+   select a.invoice_id,a.actor,m.contact_email from zyra.invoice_authors a
+   join zyra.merchants m on m.id::text=a.actor
+   where $10 and a.business_id=$3
+ ), sales as (
+   select a.actor,count(*) as total from authors a join zyra.payments p on p.invoice_id::text=a.invoice_id
+   where p.book_id=$1 and p.state='confirmed' group by a.actor
+ )
  select array(select jsonb_build_object('name',name,'slug',slug) from zyra.businesses
  where (owner_id=$9 or exists(select from zyra.staff s where s.merchant_id=$9 and s.business_id=businesses.id and s.disabled_at is null)) and not personal and not(settings ? 'ownershipReview') and settings->>'writeSandbox'='true'
  order by name) businesses,
- array(select jsonb_build_object('email',m.contact_email,'role',s.role,'pending',false,'expires',null)
- from zyra.staff s join zyra.merchants m on m.id=s.merchant_id where $8 and s.business_id=$3 and s.disabled_at is null and m.contact_email is not null
- union all select jsonb_build_object('email',email,'role',role,'pending',true,'expires',expires_at) from zyra.staff_invitations where $8 and business_id=$3 and accepted_at is null and revoked_at is null and expires_at>clock_timestamp()) team,
+ array(select jsonb_build_object('email',m.contact_email,'role',s.role,'suspended',s.suspended,
+ 'activity',coalesce(activity.actions,0),'sales',coalesce(sales.total,0),
+ 'pending',false,'expires',null)
+ from zyra.staff s join zyra.merchants m on m.id=s.merchant_id
+ left join activity on activity.actor=s.merchant_id::text
+ left join sales on sales.actor=s.merchant_id::text
+ where $10 and s.business_id=$3 and (s.disabled_at is null or s.suspended) and m.contact_email is not null
+ union all select jsonb_build_object('email',email,'role',role,'pending',true,'expires',expires_at) from zyra.staff_invitations where $10 and business_id=$3 and accepted_at is null and revoked_at is null and expires_at>clock_timestamp()) team,
  (select jsonb_build_object('category',category,'accent',branding->>'checkoutAccent','note',branding->>'receiptNote')
-    from zyra.businesses where id=$3 and $8) profile,
+    from zyra.businesses where id=$3 and $10) profile,
  (select settings->>'invoiceMethod' from zyra.businesses where id=$3) preferred_method,
  array(select jsonb_build_object('chain',chain,'address',address) from zyra.staging_wallets where business_id=$3 and $8 order by chain) wallets,
- (select settings->>'businessKind' from zyra.businesses where id=$3 and $8) kind,
+ (select settings->>'businessKind' from zyra.businesses where id=$3 and $10) kind,
  (select count(*)=2 and zyra.unrestricted($3,'payments') from zyra.staging_wallets where business_id=$3) ready,
  (select tin_suffix from zyra.business_profiles where business_id=$3 and $8) tin_suffix,
  (select jsonb_build_object('state',decision,'id',didit_session) from zyra.kyc_events where merchant_id=$2
@@ -100,10 +115,12 @@ export async function createShop(pool, deliver, provider, createWallet) {
  array(select jsonb_build_object('id',p.id,'name',p.name,'sku',p.sku,'minimum',p.minimum_stock,'priceMinor',p.price::text,'price',p.price/100.0,'costPrice',case when $7 then p.cost/100.0 end,'quantity',coalesce(sum(b.on_hand),0))
  from zyra.products p left join zyra.inventory_balances b on b.product_id=p.id
  where $4 and p.book_id=$1 group by p.id order by p.name) products,
- array(select jsonb_build_object('id',i.id,'title',i.title,'dueDate',i.due_date,'reference',i.reference,'createdAt',i.created_at,'paidAt',p.confirmed_at,'transactionId',case when $8 and i.method='crypto' then p.provider_tx end,'asset',i.asset,'fee',coalesce(p.fee,0)::text,'decimals',a.decimals,'units',i.amount::text,'method',i.method,
+ array(select jsonb_build_object('id',i.id,'createdBy',authors.contact_email,'title',i.title,'dueDate',i.due_date,'reference',i.reference,'createdAt',i.created_at,'paidAt',p.confirmed_at,'transactionId',case when $8 and i.method='crypto' then p.provider_tx end,'asset',i.asset,'fee',coalesce(p.fee,0)::text,'decimals',a.decimals,'units',i.amount::text,'method',i.method,
  'items',array(select jsonb_build_object('id',l.product_id,'name',l.name,'price',l.unit_price/100.0,'quantity',l.quantity,'costPrice',case when $7 then l.unit_cost/100.0 end) from zyra.invoice_items l where l.invoice_id=i.id order by l.position))
  from zyra.invoices i join zyra.assets a on a.book_id=i.book_id and a.code=i.asset left join zyra.payments p on p.invoice_id=i.id and p.state='confirmed'
- where $5 and i.book_id=$1 order by i.created_at desc) invoices,
+ left join authors on authors.invoice_id=i.id::text
+ where $5 and i.book_id=$1 and ($11 or i.id::text in
+   (select invoice_id from zyra.invoice_authors where business_id=$3 and actor=$9::uuid::text)) order by i.created_at desc) invoices,
  array(select jsonb_build_object('closedAt',closed_at,'snapshot',snapshot) from zyra.daily_closures where $6 and book_id=$1 order by day desc) closures`,
       [
         ctx.book,
@@ -112,9 +129,11 @@ export async function createShop(pool, deliver, provider, createWallet) {
         !day && has("stock.read"),
         !!day || has("sales.read"),
         !!day,
-        has("stock.manage"),
+        has("stock.manage") && role !== "staff",
         !day && role === "owner",
         ctx.actor,
+        !day && has("staff.manage"),
+        has("reports.read"),
       ],
     );
     if (day) {
@@ -269,18 +288,20 @@ export async function createShop(pool, deliver, provider, createWallet) {
         command.action === "preferences" ||
         command.action === "endSessions"
       ) {
-        if (ctx.role !== "owner" || ctx.actor !== ctx.owner)
+        if (!ctx.permissions.includes("staff.manage") || (command.action === "endSessions" && ctx.actor !== ctx.owner))
           throw new AccessError(403);
         const event = await db.query(
           "insert into zyra.audit_events(id,business_id,actor,action,subject) values($1,$2,$3,$4,$2::uuid::text) on conflict(id) do nothing returning id",
           [key, ctx.business, ctx.actor, "account." + command.action],
         );
         if (event.rowCount && command.action === "preferences") {
-          await db.query(
+          const updated = await db.query(
             `update zyra.businesses set category=$1,
                branding=branding || jsonb_build_object('checkoutAccent',$2::text,'receiptNote',$3::text),
                settings=settings || jsonb_build_object('invoiceMethod',$4::text)
-             where id=$5 and owner_id=$6`,
+             where id=$5 and (owner_id=$6 or
+               (zyra.can_staff($6,id,'staff.manage') and coalesce(settings->>'invoiceMethod','cash')=$4))
+             returning id`,
             [
               command.category,
               command.accent,
@@ -290,6 +311,7 @@ export async function createShop(pool, deliver, provider, createWallet) {
               ctx.actor,
             ],
           );
+          if (!updated.rowCount) throw new AccessError(403);
         } else if (event.rowCount) {
           await db.query(
             "update zyra.merchant_sessions set revoked_at=now() where merchant_id=$1 and business_id=$2 and id<>$3 and revoked_at is null",

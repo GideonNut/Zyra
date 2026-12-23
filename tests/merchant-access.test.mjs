@@ -82,7 +82,7 @@ test("merchant access on disposable PostgreSQL", async (t) => {
         { name: "ZodError" },
       );
       assert.equal((await owner.get()).role, "owner");
-      assert.equal((await manager.get()).role, "manager");
+      assert.equal((await manager.get()).role, "admin");
       const [saved] = await query(
         "select token_digest from merchant_sessions where id=$1",
         [owner.session],
@@ -104,7 +104,7 @@ test("merchant access on disposable PostgreSQL", async (t) => {
       await inventory.run(adjust);
       await assert.rejects(inventory.run(invoice), denied);
       await assert.rejects(inventory.run(read), { status: 403 });
-      await assert.rejects(cashier.run(adjust), denied);
+      await cashier.run(adjust);
       await assert.rejects(viewer.run(product), denied);
       assert.equal((await cashier.get()).products[0].costPrice, null);
       assert.equal((await other.get()).products.length, 0);
@@ -131,7 +131,7 @@ test("merchant access on disposable PostgreSQL", async (t) => {
         [cashier.session, key],
       );
       assert.equal(audit.correct, true);
-      assert.equal((await owner.get()).products[0].quantity, 0);
+      assert.equal((await owner.get()).products[0].quantity, 1.5);
       assert.equal((await other.get()).invoices.length, 0);
       assert.equal((await manager.get()).invoices[0].status, "Paid");
       assert.equal(
@@ -141,7 +141,7 @@ test("merchant access on disposable PostgreSQL", async (t) => {
     },
   );
   await t.test(
-    "viewer sees reports only, cashier can close today",
+    "viewer sees reports only, only managers and owners close today",
     async () => {
       const data = await viewer.get();
       assert.deepEqual([data.products, data.invoices], [[], []]);
@@ -151,9 +151,11 @@ test("merchant access on disposable PostgreSQL", async (t) => {
       await assert.rejects(cashier.run({ ...read, day: "2020-01-01" }), {
         status: 403,
       });
-      const saved = await cashier.run(closeDay);
+      await assert.rejects(cashier.run(read), {status:403});
+      await assert.rejects(cashier.run(closeDay), denied);
+      const saved = await manager.run(closeDay);
       assert.ok(saved.report.closedAt);
-      assert.deepEqual(saved.history, []);
+      assert.deepEqual(saved.history, [day]);
       assert.deepEqual((await viewer.run(read)).history, [day]);
       assert.deepEqual((await other.run(read)).report.rows, []);
     },
@@ -198,7 +200,7 @@ test("merchant access on disposable PostgreSQL", async (t) => {
   await t.test(
     "role changes and disabling a membership take effect on the next request",
     async () => {
-      await query("update staff set role='viewer' where role='manager'");
+      await query("update staff set role='viewer' where role='admin'");
       assert.equal((await manager.get()).role, "viewer");
       await assert.rejects(manager.run(adjust), denied);
       await query("update staff set disabled_at=now() where role='inventory'");

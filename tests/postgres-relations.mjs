@@ -68,7 +68,7 @@ export async function reviewRelations(
       assert.equal(
         (await q("select viewname from pg_views where schemaname='zyra'"))
           .length,
-        5,
+        6,
       );
       t.diagnostic(
         tables.length +
@@ -102,7 +102,7 @@ export async function reviewRelations(
       );
       await assert.rejects(
         q(
-          "insert into staff(business_id,merchant_id,role) values ($1,$2,'manager')",
+          "insert into staff(business_id,merchant_id,role) values ($1,$2,'admin')",
           personal,
           stranger,
         ),
@@ -152,7 +152,7 @@ export async function reviewRelations(
     async () => {
       const invite = (actor) =>
         insert(
-          "insert into staff_invitations(business_id,email,role,token_digest,invited_by,expires_at) values ($1,'test@example.invalid','cashier','digest',$2,now()+interval '1 day')",
+          "insert into staff_invitations(business_id,email,role,token_digest,invited_by,expires_at) values ($1,'test@example.invalid','staff','digest',$2,now()+interval '1 day')",
           biz,
           actor,
         );

@@ -45,7 +45,15 @@ type Snapshot = {
   preferences?: { category: string; accent?: string; note?: string };
   preferredMethod?: string;
   wallets?: { chain: "evm" | "stellar"; address: string }[];
-  team: { email: string; role: string; pending: boolean; expires?: string }[];
+  team: {
+    email: string;
+    role: string;
+    pending: boolean;
+    suspended?: boolean;
+    activity?: number;
+    sales?: number;
+    expires?: string;
+  }[];
   slug: string;
   businesses: { slug: string; name: string }[];
   session: string;
@@ -1134,7 +1142,7 @@ export function LocalTools({
             {shop.can("stock.manage") ? "Manage stock" : "Inventory"}
           </a>
         )}
-        {shop.data?.role === "owner" && (
+        {shop.can("staff.manage") && (
           <a
             href="#business"
             aria-current={
@@ -1356,7 +1364,7 @@ export function managementSection(shop: Shop, section: string) {
   )
     return "analytics";
   if (section === "#notifications" && shop.data) return "notifications";
-  if (section === "#business" && shop.data?.role === "owner") return "business";
+  if (section === "#business" && shop.can("staff.manage")) return "business";
   if (section === "#stock" && shop.can("stock.read")) return "stock";
   if (
     (section === "#payments" || section === "#settlements") &&
@@ -1443,10 +1451,13 @@ function Team({ shop }: { shop: Shop }) {
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [remove, setRemove] = useState("");
-  const [role, setRole] = useState("cashier");
+  const owner = shop.data?.role === "owner";
+  const [role, setRole] = useState("staff");
   const members = (shop.data?.team ?? []).filter(
     (m) =>
-      (filter === "All" || m.pending === (filter === "Pending")) &&
+      (filter === "All" ||
+        filter ===
+          (m.pending ? "Pending" : m.suspended ? "Suspended" : "Active")) &&
       m.email.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const [editing, setEditing] = useState<{
@@ -1460,8 +1471,8 @@ function Team({ shop }: { shop: Shop }) {
         <Button
           onClick={() => {
             shop.setError("");
-            setRole("cashier");
-            setEditing({ email: "", role: "cashier" });
+            setRole("staff");
+            setEditing({ email: "", role: "staff" });
           }}
         >
           <Plus />
@@ -1484,7 +1495,7 @@ function Team({ shop }: { shop: Shop }) {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
-            {["All", "Active", "Pending"].map((v) => (
+            {["All", "Active", "Pending", "Suspended"].map((v) => (
               <option key={v}>{v}</option>
             ))}
           </select>
@@ -1500,9 +1511,20 @@ function Team({ shop }: { shop: Shop }) {
             <span className="break-all">
               {member.email}
               <small className="flex gap-3">
-                <span>{member.role}</span>
-                <span>{member.pending ? "Pending" : "Active"}</span>
+                <span className="capitalize">{member.role}</span>
+                <span>
+                  {member.pending
+                    ? "Pending"
+                    : member.suspended
+                      ? "Suspended"
+                      : "Active"}
+                </span>
               </small>
+              {!member.pending && (
+                <small>
+                  {member.sales} sales · {member.activity} recorded actions
+                </small>
+              )}
               {member.pending && member.expires && (
                 <small>
                   Expires{" "}
@@ -1513,28 +1535,47 @@ function Team({ shop }: { shop: Shop }) {
                 </small>
               )}
             </span>
-            <div className="daily-controls">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  shop.setError("");
-                  setRole(member.role);
-                  setEditing(member);
-                }}
-              >
-                Edit access
-              </Button>
-              <Button
-                variant="outline"
-                disabled={shop.busy}
-                onClick={() => {
-                  shop.setError("");
-                  setRemove(member.email);
-                }}
-              >
-                {member.pending ? "Cancel invite" : "Remove"}
-              </Button>
-            </div>
+            {(owner || member.role === "staff") && (
+              <div className="daily-controls flex-wrap">
+                {!member.pending && (
+                  <Button
+                    variant="outline"
+                    disabled={shop.busy}
+                    onClick={() =>
+                      void shop.run({
+                        action: "staff",
+                        email: member.email,
+                        role: member.suspended ? "reactivate" : "suspend",
+                      })
+                    }
+                  >
+                    {member.suspended ? "Reactivate" : "Suspend"}
+                  </Button>
+                )}
+                {owner && !member.suspended && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      shop.setError("");
+                      setRole(member.role === "admin" ? "admin" : "staff");
+                      setEditing(member);
+                    }}
+                  >
+                    Edit access
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  disabled={shop.busy}
+                  onClick={() => {
+                    shop.setError("");
+                    setRemove(member.email);
+                  }}
+                >
+                  {member.pending ? "Cancel invite" : "Remove"}
+                </Button>
+              </div>
+            )}
           </div>
         ))}
         {shop.error && <p role="alert">{shop.error}</p>}
@@ -1603,24 +1644,14 @@ function Team({ shop }: { shop: Shop }) {
               onChange={(e) => setRole(e.target.value)}
               className={selectStyle}
             >
-              <option value="cashier">Cashier</option>
-              <option value="inventory">Inventory</option>
-              <option value="manager">Manager</option>
-              <option value="viewer">Reports only</option>
+              <option value="staff">Staff</option>
+              {owner && <option value="admin">Admin</option>}
             </select>
           </label>
           <p className="work-inset" role="status">
-            {
-              {
-                cashier:
-                  "Create invoices, record sales, check stock and close the day.",
-                inventory:
-                  "View products, update prices and adjust quantities.",
-                manager:
-                  "Manage sales and stock, close the day and view reports.",
-                viewer: "Read daily reports only.",
-              }[role]
-            }
+            {role === "admin"
+              ? "Manage Staff, inventory and sales, view reports and close the day. Payment settings stay with the Owner."
+              : "Create invoices, record sales, see your own sales and manage inventory."}
           </p>
           {!editing?.email && (
             <p className="work-note">
@@ -1985,7 +2016,13 @@ function BusinessSettings({ shop }: { shop: Shop }) {
           setStatus("");
           const fields = Object.fromEntries(new FormData(e.currentTarget));
           if (
-            await shop.run({ action: "preferences", ...fields, accent, note })
+            await shop.run({
+              action: "preferences",
+              method: data.preferredMethod || "cash",
+              ...fields,
+              accent,
+              note,
+            })
           )
             setStatus("Changes saved.");
         }}
@@ -2011,16 +2048,21 @@ function BusinessSettings({ shop }: { shop: Shop }) {
               defaultValue={data.preferences?.category || ""}
             />
           </label>
-          <label>
-            Default payment method
-            <select name="method" defaultValue={data.preferredMethod || "cash"}>
-              {methods.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {data.role === "owner" && (
+            <label>
+              Default payment method
+              <select
+                name="method"
+                defaultValue={data.preferredMethod || "cash"}
+              >
+                {methods.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <fieldset className="space-y-2">
           <legend>Checkout colour</legend>
@@ -2064,36 +2106,38 @@ function BusinessSettings({ shop }: { shop: Shop }) {
             <p>{note || "Thank you for your order"}</p>
           </div>
         </section>
-        <section className="work-card space-y-4 account-access">
-          <h2>Account access</h2>
-          <div className="daily-controls">
-            <Button
-              variant="outline"
-              disabled={shop.busy}
-              onClick={async () => {
-                if (!confirm) {
-                  setEnded(false);
-                  return setConfirm(true);
-                }
-                if (await shop.run({ action: "endSessions" })) setEnded(true);
-                setConfirm(false);
-              }}
-            >
-              {confirm ? "Confirm sign out" : "Sign out other devices"}
-            </Button>
-            {confirm && (
-              <Button variant="outline" onClick={() => setConfirm(false)}>
-                Cancel
+        {data.role === "owner" && (
+          <section className="work-card space-y-4 account-access">
+            <h2>Account access</h2>
+            <div className="daily-controls">
+              <Button
+                variant="outline"
+                disabled={shop.busy}
+                onClick={async () => {
+                  if (!confirm) {
+                    setEnded(false);
+                    return setConfirm(true);
+                  }
+                  if (await shop.run({ action: "endSessions" })) setEnded(true);
+                  setConfirm(false);
+                }}
+              >
+                {confirm ? "Confirm sign out" : "Sign out other devices"}
               </Button>
+              {confirm && (
+                <Button variant="outline" onClick={() => setConfirm(false)}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+            {ended && <p role="status">Signed out other devices.</p>}
+            {connected && shop.can("staff.manage") && (
+              <a className="zy-button" data-kind="secondary" href="#team">
+                Manage team
+              </a>
             )}
-          </div>
-          {ended && <p role="status">Signed out other devices.</p>}
-          {connected && shop.can("staff.manage") && (
-            <a className="zy-button" data-kind="secondary" href="#team">
-              Manage team
-            </a>
-          )}
-        </section>
+          </section>
+        )}
       </div>
     </div>
   );
@@ -2117,7 +2161,9 @@ function ReceivingNetworks({ shop }: { shop: Shop }) {
             </div>
             {address ? (
               <details className="wallet-detail">
-                <summary>Wallet details <ChevronDown size={16} /></summary>
+                <summary>
+                  Wallet details <ChevronDown size={16} />
+                </summary>
                 <p className="break-all">{address}</p>
                 <Button
                   variant="outline"
@@ -2213,7 +2259,9 @@ function SettlementHistory({ shop }: { shop: Shop }) {
           </strong>
           {i.transactionId && (
             <details>
-              <summary>Reference <ChevronDown size={16} /></summary>
+              <summary>
+                Reference <ChevronDown size={16} />
+              </summary>
               <div className="mt-2">{i.transactionId}</div>
             </details>
           )}

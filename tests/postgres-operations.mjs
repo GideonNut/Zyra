@@ -13,7 +13,7 @@ export async function testOperations(
   const denied = { code: "42501" };
   const cashier = await insert("insert into merchants default values");
   await q(
-    "insert into staff(business_id,merchant_id,role) values ($1,$2,'cashier')",
+    "insert into staff(business_id,merchant_id,role) values ($1,$2,'staff')",
     biz,
     cashier,
   );
@@ -24,7 +24,7 @@ export async function testOperations(
         (await one("select can_staff($1,$2,$3) ok", actor, id, action)).ok;
       assert.equal(await can(owner, "staff.manage"), true);
       assert.equal(await can(cashier, "sales.create"), true);
-      assert.equal(await can(cashier, "stock.manage"), false);
+      assert.equal(await can(cashier, "stock.manage"), true);
       assert.equal(await can(cashier, "sales.create", randomUUID()), false);
       await assert.rejects(
         q("update staff set role='superadmin' where merchant_id=$1", cashier),
@@ -122,7 +122,7 @@ export async function testOperations(
   await t.test(
     "stock adjustments require inventory rights and reject foreign locations",
     async () => {
-      await assert.rejects(adjust(1, cashier), denied);
+      await assert.rejects(adjust(1, await insert("insert into merchants default values")), denied);
       await assert.rejects(
         q(
           "insert into inventory_locations(book_id,branch_id,name) values ($1,$2,'invalid')",

@@ -55,7 +55,7 @@ test("reports split currencies and periods, preserve costs and count only confir
   );
 });
 
-test("only the current owner can change receipt preferences and revoke other business sessions", async (t) => {
+test("Admin can edit branding while payment defaults and session controls stay owner-only", async (t) => {
   const { pool, close } = await localPostgres();
   t.after(close);
   const codes = new Map();
@@ -83,7 +83,8 @@ test("only the current owner can change receipt preferences and revoke other bus
   assert.equal(saved.preferences.note, pref.note);
   assert.equal(saved.preferredMethod, "base");
   const staff = await shop.snapshot(manager.token);
-  assert.equal(staff.preferences, undefined);
+  assert.equal(staff.preferences.accent, pref.accent);
+  await write(manager, {...pref, note:"Updated"});
   assert.equal(staff.wallets, undefined);
   await assert.rejects(write(manager, { action: "endSessions" }), {
     status: 403,

@@ -260,7 +260,7 @@ test("Next handler uses secure cookies, open email registration and PostgreSQL t
   assert.equal((await (await call("")).json()).slug, migrated.slug);
 });
 
-test("only owners provision staff and revocation ends the cashier session", async (t) => {
+test("legacy cashier requests create Staff and removal revokes the session", async (t) => {
   const { pool, close } = await localPostgres();
   t.after(close);
   const provider = { workflow: randomUUID() };
@@ -302,7 +302,7 @@ test("only owners provision staff and revocation ends the cashier session", asyn
   });
   const cashier = await auth.resume(staff, "");
   const snapshot = await shop.snapshot(cashier.token);
-  assert.equal(snapshot.role, "cashier");
+  assert.equal(snapshot.role, "staff");
   assert.deepEqual(snapshot.team, []);
   await assert.rejects(
     shop.run(cashier.token, cashier.session, invite, staff),

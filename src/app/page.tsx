@@ -636,6 +636,9 @@ function Dashboard() {
                                     : invoice.title
                                   }
                                 </div>
+                                {invoice.createdBy && shop.can("staff.manage") && (
+                                  <div className="truncate text-xs text-muted-foreground">By {invoice.createdBy}</div>
+                                )}
                                 <div className="md:hidden text-xs text-muted-foreground mt-1">
                                   {invoice.paymentMethod !== "crypto"
                                     ? `${invoice.metadata?.original_amount} ${invoice.metadata?.original_currency}`
