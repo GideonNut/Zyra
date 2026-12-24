@@ -1,6 +1,6 @@
 "use client";
 import { useDay } from "./view-options";
-import { Loading } from "@/design-system/feedback";
+import { PendingReport } from "./merchant-loading";
 import { shopApi } from "@/lib/merchant/shop-api";
 
 import { useEffect, useRef, useState } from "react";
@@ -135,7 +135,7 @@ export function DailySales({ context, business, slug, canReadHistory, invoices }
       </div>
     </div>
     {error && <p role="alert">{error}</p>}
-    {!report && !error && <div className="work-card"><Loading>Loading sales…</Loading></div>}
+    {!report && !error && <PendingReport daily />}
     {report && <>
       {report.totals.map(total => (
         <div className="work-metrics daily-totals" data-sales="true" key={total.currency}>

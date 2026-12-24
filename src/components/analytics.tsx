@@ -1,13 +1,13 @@
 "use client";
 import { SelectControl } from "@/design-system/select";
 import { useDay, useOption } from "./view-options";
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import { money, summarize } from "@/lib/merchant/analytics";
 import type { Invoice } from "@/lib/invoice-filtering";
 import { Button } from "./ui/button";
 import { Download } from "@/design-system/icons";
 
-export function Analytics({ invoices }: { invoices: Invoice[] }) {
+export function Analytics({ invoices, fallback }: { invoices: Invoice[]; fallback: ReactNode }) {
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const [end, setEnd] = useDay("ending", today);
   const [period, setPeriod] = useOption("period","7",["14","30"]);
@@ -64,7 +64,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
             <h1>Analytics</h1>
           </div>
         </div>
-        <Button variant="outline" onClick={download}>
+        <Button variant="outline" disabled={!!fallback} onClick={download}>
           <Download size={17} />
           Export CSV
         </Button>
@@ -107,6 +107,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
           />
         </label>
       </div>
+      {fallback ?? <>
       <div className="insight-cards">
         <article className="work-card">
           <span>Confirmed sales</span>
@@ -134,7 +135,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
         <div className="daily-heading">
           <div>
             <h2>{key === "sales" ? "Sales" : "Gross profit"} trend</h2>
-            {(key === "profit" || delta !== null) && <p className="sub">
+            <p className="sub">
               {key === "profit"
                 ? "Sales with recorded item costs only"
                 : (delta === null
@@ -147,7 +148,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
                   days +
                   " days. Previous total " +
                   amount(data.previous)}
-            </p>}
+            </p>
           </div>
           {showProfit && (
             <div className="daily-controls">
@@ -174,10 +175,6 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
               className="trend"
               style={{ backgroundPosition: "0 " + 100 * (high / range) + "%" }}
             >
-              <svg aria-hidden="true" viewBox={`0 0 ${days} 100`} preserveAspectRatio="none">
-                <polyline points={values.map((value,i)=>`${i+.5},${96-92*(value-low)/range}`).join(" ")}
-                  fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
-              </svg>
               {data.buckets.map((r, i) => (
                 <button
                   key={r.day}
@@ -191,7 +188,10 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
                     data-loss={values[i] < 0}
                     data-focus={focus.day === r.day}
                     style={{
-                      bottom: 4 + 92 * (values[i] - low) / range + "%",
+                      bottom:
+                        (100 * (Math.min(0, values[i]) - low)) / range + "%",
+                      height:
+                        Math.max(1, (100 * Math.abs(values[i])) / range) + "%",
                     }}
                   />
                 </button>
@@ -206,7 +206,7 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
           <p className="daily-empty">No confirmed payments in this period.</p>
         )}
       </section>
-      {!!data.methods.length && <div className="insight-pair">
+      <div className="insight-pair">
         <section className="work-card">
           <h2>Payment methods</h2>
           {data.methods.map(([method, total]) => (
@@ -218,9 +218,9 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
               <progress value={Number(total)} max={Number(data.sales) || 1} />
             </div>
           ))}
-
+          {!data.count && <p className="daily-empty">No payments recorded.</p>}
         </section>
-        {!!data.products.length && <section className="work-card">
+        <section className="work-card">
           <h2>Top products</h2>
           {data.products.map((p, i) => (
             <div key={i} className="management-row">
@@ -231,8 +231,12 @@ export function Analytics({ invoices }: { invoices: Invoice[] }) {
               </strong>
             </div>
           ))}
-        </section>}
-      </div>}
+          {!data.products.length && (
+            <p className="daily-empty">No itemised sales in this period.</p>
+          )}
+        </section>
+      </div>
+      </>}
     </div>
   );
 }

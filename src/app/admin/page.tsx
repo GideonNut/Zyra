@@ -4,7 +4,7 @@ import { LayoutDashboard, Shield, Search, ChevronRight, Menu, X, LogOut, Refresh
 import { ThemeToggle } from "@/components/theme-toggle";
 import {money} from "@/lib/merchant/analytics";
 import { useOption } from "@/components/view-options";
-import { BrandLine, Panel } from "@/components/workspace";
+import { BrandLine, Panel, Profile } from "@/components/workspace";
 
 import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -163,7 +163,7 @@ function Directory({companies,reload}:{companies:Company[];reload:()=>void}){
  <div className="work-card"><h2>{tab==="Ownership review"?"Needs review":"Business directory"}</h2>
  {!rows.length&&<p className="daily-empty">{query?"No matching businesses.":tab==="Ownership review"?"No outstanding ownership checks.":"No registered businesses yet."}</p>}
  {rows.slice(0,limit).map(c=><div key={c.id} className="management-row">
- <div className="work-identity"><div><strong>{c.name}</strong><small>{c.slug}</small></div></div>
+ <div className="work-identity"><Profile name={c.name}/><div><strong>{c.name}</strong><small>{c.slug}</small></div></div>
  <div><small>Receipts</small>GH₵{c.ghs}</div>
  <div><small>Invoices</small>{c.totalInvoices}</div>
  <div><small>Ownership</small>{c.ownerVerified===false?"Needs review":c.ownership}</div>

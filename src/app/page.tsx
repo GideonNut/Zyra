@@ -1,10 +1,11 @@
 "use client";
-import { CopyLabel, Loading } from "@/design-system/feedback";
+import { MerchantStart, PendingRows } from "@/components/merchant-loading";
+import { CopyLabel } from "@/design-system/feedback";
 import { SaleDetails } from "@/components/sale-details";
 import { SelectControl } from "@/design-system/select";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 import { Button as Action } from "@/design-system";
-import { Menu, X, ArrowUpRight, ChevronDown, ChevronRight, RefreshCw } from "@/design-system/icons";
+import { Menu, X, ArrowUpRight, ChevronRight, RefreshCw } from "@/design-system/icons";
 import { BrandLine, Panel, Profile } from "@/components/workspace";
 
 import { Management, managementSection, LocalLogin, useLocalShop, LocalInvoice, LocalTools, ShopSignOut } from "@/components/local-shop";
@@ -271,9 +272,7 @@ function Dashboard() {
 
   if (shop.signedOut) return <SignedOutHome />;
   if (!shop.data && shop.error) return <SignedOutHome error={shop.error} />;
-  if (!shop.data) return <div className="work work-loading" role="status" aria-label="Loading Zyra">
-    <div aria-hidden="true"><span/><span/><span/><span/></div>
-  </div>;
+  if (!shop.data) return <MerchantStart />;
 
   const draftKey = shop.data.session + ":" + shop.data.slug;
   return (
@@ -333,31 +332,19 @@ function Dashboard() {
         </div>
 
         <div className="space-y-4 md:space-y-6">
-          {!ledger && (total > 0 || stockCount > 0 || !shop.can("sales.read")) && <div className="work-metrics overview-metrics" data-sales={shop.can("sales.read")}>
+          {!ledger && <div className="work-metrics" data-sales={shop.can("sales.read")}>
               {shop.can("sales.read") && <>
                 <Card>
                   <CardContent className="px-3 md:px-6 py-3 md:py-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 w-full">
-                        <p className="text-xs md:text-sm font-medium text-muted-foreground truncate">Today<span className="sales-mobile-label">’s sales</span></p>
+                        <p className="text-xs md:text-sm font-medium text-muted-foreground truncate">Today</p>
                         <p className="text-xl md:text-2xl font-bold">{metricAmount(salesAnalytics.today)}</p>
                       </div>
                       <FileText className="h-6 md:h-8 w-6 md:w-8 text-muted-foreground flex-shrink-0" />
                     </div>
                   </CardContent>
                 </Card>
-              </>}
-              <details className="overview-more">
-                <summary>
-                  <span className="sales-desktop-label">Sales and stock summary</span>
-                  <span className="sales-mobile-label sales-expand">
-                    {shop.can("sales.read") ? (shop.can("stock.read") ? "View sales and stock" : "View sales") : "View stock"}
-                  </span>
-                  <span className="sales-mobile-label sales-collapse">Hide details</span>
-                  <span className="sales-mobile-label sales-chevron" aria-hidden="true"><ChevronDown size={17} /></span>
-                </summary>
-                <div className="work-metrics">
-                {shop.can("sales.read") && <>
                 <Card>
                   <CardContent className="px-3 md:px-6 py-3 md:py-4">
                     <div className="flex items-center justify-between gap-2">
@@ -402,7 +389,7 @@ function Dashboard() {
                           <p className="text-lg font-semibold">{salesAnalytics.profit === null ? missingProfit : formatCurrency(salesAnalytics.profit)}</p>
                         </div>
                       </div>
-                      {details.loading ? <Loading>Loading sales…</Loading> : details.failed ? <Button onClick={details.retry}>Retry loading sales</Button> : sales.length === 0 ? (
+                      {details.loading ? <PendingRows label="Loading sales" /> : details.failed ? <Button onClick={details.retry}>Retry loading sales</Button> : sales.length === 0 ? (
                         <p className="text-sm text-muted-foreground">No profit breakdown available yet.</p>
                       ) : (
                         <Accordion type="multiple" className="space-y-2">
@@ -458,8 +445,6 @@ function Dashboard() {
                 </CardContent>
               </Card>
             )}
-                </div>
-              </details>
           </div>}
 
           {(shop.can("sales.read")) && <>
@@ -476,17 +461,17 @@ function Dashboard() {
           </Card>}
 
           <Card className="work-ledger" data-recent={recent}>
-            {(!recent || total > 0) && <CardHeader className="pb-3 md:pb-4">
+            <CardHeader className="pb-3 md:pb-4">
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-4">
                 <div className="flex items-center gap-3 md:gap-4">
-                  <CardTitle role="heading" aria-level={2}>{recent ? "Recent invoices" : <span className="sr-only">Invoice list</span>}</CardTitle>
+                  <CardTitle role="heading" aria-level={2}>{recent ? "Recent invoices" : "Invoices"}</CardTitle>
                   <div className="text-xs md:text-sm text-muted-foreground whitespace-nowrap">
-                    {recent ? null : list.loading || list.failed ? null : `${list.total ? list.start+1 : 0}–${list.start+list.rows.length} of ${list.total}`}
+                    {recent ? `${filteredAndSortedInvoices.length} of ${total}` : list.loading || list.failed ? null : `${list.total ? list.start+1 : 0}–${list.start+list.rows.length} of ${list.total}`}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 w-full md:w-auto">
-                  {recent?<a className="zy-button" data-kind="secondary" href="#invoices" aria-label="View all invoices">View all <ChevronRight size={16}/></a>:<details className="list-options"><summary>Sort and export</summary><div>
-                  {!list.loading && !list.failed && <ExportInvoices invoices={list.rows} total={list.total} loadAll={list.exportAll} />}
+                  {recent?<a className="zy-button" data-kind="secondary" href="#invoices" aria-label="View all invoices">View all invoices <ChevronRight size={16}/></a>:<>
+                  {list.loading || list.failed ? <Button variant="outline" disabled>Export</Button> : <ExportInvoices invoices={list.rows} total={list.total} loadAll={list.exportAll} />}
                   <SelectControl aria-label="Sort invoices"
                     value={sort}
                     onChange={setSort}
@@ -497,10 +482,10 @@ function Dashboard() {
                       {value:"amount-asc",label:"Lowest amount"},
                       {value:"customer-asc",label:"Customer A to Z"},
                       {value:"customer-desc",label:"Customer Z to A"},
-                     ]} /></div></details>}
+                     ]} /></>}
                 </div>
               </div>
-            </CardHeader>}
+            </CardHeader>
             <CardContent className="pt-0">
               <div className="invoice-frame rounded-lg border border-border/50 overflow-x-auto">
                 <Table>
@@ -517,7 +502,7 @@ function Dashboard() {
                   <TableBody>
                     {ledger && (list.loading || list.failed) ? (
                       <TableRow><TableCell colSpan={6} className="text-center">
-                        {list.failed ? <Button onClick={list.retry}>Retry loading invoices</Button> : <Loading>Loading invoices…</Loading>}
+                        {list.failed ? <Button onClick={list.retry}>Retry loading invoices</Button> : <PendingRows label="Loading invoices" count={5} />}
                       </TableCell></TableRow>
                     ) : filteredAndSortedInvoices.length === 0 ? (
                       <TableRow>

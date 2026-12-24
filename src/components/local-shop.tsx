@@ -1,5 +1,7 @@
 "use client";
-import { CopyLabel, FeedbackLabel, Loading, InlineNotice } from "@/design-system/feedback";
+import { PendingRows, PendingReport } from "./merchant-loading";
+import type { ReactNode } from "react";
+import { CopyLabel, FeedbackLabel, InlineNotice } from "@/design-system/feedback";
 import { pesewas, useTerms } from "./invoice-terms";
 import { SelectControl } from "@/design-system/select";
 import {
@@ -10,7 +12,7 @@ import {
   ReceiptText,
   Plus,
   Shield,
-  ChevronRight,
+  CreditCard,
   ChevronDown,
 } from "@/design-system/icons";
 import { useOption } from "./view-options";
@@ -18,9 +20,9 @@ import { invoiceNotices } from "@/lib/merchant/notifications";
 import dynamic from "next/dynamic";
 import { useInvoices, usePaymentRefresh, type Overview } from "./use-invoices";
 import { minor, productOptions } from "./stock-fields";
-const Stock = dynamic(()=>import("./stock"),{loading:()=> <Loading>Loading stock…</Loading>});
-const Analytics = dynamic(()=>import("./analytics").then(m=>m.Analytics));
-const ImportBusiness = dynamic(()=>import("./import-business"),{ssr:false,loading:()=> <Loading>Loading account linking…</Loading>});
+const Stock = dynamic(()=>import("./stock"),{loading:()=> <div className="work-card"><PendingRows label="Loading stock" /></div>});
+import { Analytics } from "./analytics";
+const ImportBusiness = dynamic(()=>import("./import-business"),{ssr:false,loading:()=> <PendingRows label="Loading account linking" count={1} />});
 import { money } from "@/lib/merchant/analytics";
 import { cedisMinor } from "@/lib/merchant/profit";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -108,7 +110,11 @@ export function useLocalShop() {
   const pending = useRef(new Map<string, string>());
   useEffect(() => {
     const controller = new AbortController();
-    fetch(shopApi, { cache:"no-store", signal: controller.signal })
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setError("The shop is unavailable. Please try again.");
+    }, 20_000);
+    fetch(shopApi, { cache: "no-store", signal: controller.signal })
       .then((r) => {
         if (controller.signal.aborted) return;
         if (r.status === 401 || r.status === 403) {
@@ -118,12 +124,16 @@ export function useLocalShop() {
         if (!r.ok) throw Error();
         return r.json();
       })
-      .then(setData)
+      .then(snapshot => { if (!controller.signal.aborted) setData(snapshot); })
       .catch(() => {
         if (!controller.signal.aborted)
           setError("The shop is unavailable. Please try again.");
-      });
-    return () => controller.abort();
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
   usePaymentRefresh(data,busy,hosted && !!data?.permissions.includes("sales.read"),setData);
   async function run(
@@ -614,10 +624,17 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
     );
   return (
     <main className="work-card space-y-5" data-code={!!email}>
+      <div
+        className="journey"
+        aria-label={email ? "Step 2 of 2" : "Step 1 of 2"}
+      >
+        <span data-active>Email</span>
+        <span data-active={!!email}>Confirmation</span>
+      </div>
       <h1 className="text-2xl font-semibold">
         {email ? "Enter your code" : "Sign in or register"}
       </h1>
-      {(email || !realEmail) && <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         {realEmail
           ? email
             ? `We sent a six-digit code to ${email}. It expires in five minutes.`
@@ -627,7 +644,7 @@ function ProviderLogin({ recovery }: { recovery: boolean }) {
               email +
               "."
             : "Use a fictional email. Codes go to the local test inbox."}
-      </p>}
+      </p>
       <form
         className="grid gap-4"
         onSubmit={async (event) => {
@@ -1223,13 +1240,19 @@ export function Management({
 }) {
   const purpose = section==="analytics"||section==="settlements"||section==="notifications"?section:null;
   const history = useInvoices(shop.data,shop.can("sales.read")?purpose:null);
-  if(purpose&&history.loading)return <Loading>Loading {purpose}…</Loading>;
-  if(purpose&&history.failed)return <Button onClick={history.retry}>Try loading {purpose} again</Button>;
+  const fallback = !purpose ? null : history.failed ? (
+    <div role="alert">
+      <p>We couldn’t load {purpose}.</p>
+      <Button variant="outline" onClick={history.retry}>Try again</Button>
+    </div>
+  ) : history.loading ? (
+    purpose === "analytics" ? <PendingReport /> : <PendingRows label={`Loading ${purpose}`} />
+  ) : null;
   if(purpose && shop.data)shop={...shop,data:{...shop.data,invoices:history.rows}};
   if (section === "notifications")
-    return <Notifications shop={shop} openInvoice={openInvoice} />;
+    return <Notifications shop={shop} openInvoice={openInvoice} fallback={fallback} />;
   if (section === "analytics" && shop.data)
-    return <Analytics invoices={shop.data.invoices} />;
+    return <Analytics invoices={shop.data.invoices} fallback={fallback} />;
   if (
     section === "business" ||
     section === "payments" ||
@@ -1245,19 +1268,24 @@ export function Management({
               href="#business"
               aria-current={section === "business" ? "page" : undefined}
             >
+              <Settings size={18} />
               Profile
             </a>
             <a
               href="#payments"
               aria-current={section === "payments" ? "page" : undefined}
             >
-              Payments
+              <CreditCard size={18} />
+              {verification.state === "approved"
+                ? "Payments"
+                : "Enable payments"}
             </a>
             <a
               href="#settlements"
               aria-current={section === "settlements" ? "page" : undefined}
             >
-              Settlements
+              <ReceiptText size={18} />
+              Settlement history
             </a>
           </nav>
         )}
@@ -1266,7 +1294,7 @@ export function Management({
         ) : section === "payments" ? (
           <LocalVerification shop={shop} />
         ) : (
-          <SettlementHistory shop={shop} />
+          <SettlementHistory shop={shop} fallback={fallback} />
         )}
       </div>
     );
@@ -1335,8 +1363,7 @@ function Team({ shop }: { shop: Shop }) {
           <p className="daily-empty">No additional team members yet.</p>
         )}
         {members.slice(0,limit).map((member) => (
-          <details className="management-row team-member" key={member.email} name="team-editor">
-            <summary>
+          <div className="management-row" key={member.email}>
             <span className="break-all">
               {member.email}
               <small className="member-state">
@@ -1349,12 +1376,9 @@ function Team({ shop }: { shop: Shop }) {
                       : "Active"}
                 </span>
               </small>
-            </span>
-            <ChevronDown size={18} aria-hidden/>
-            </summary>
               {!member.pending && (
                 <small>
-                  {member.sales} {member.sales === 1 ? "sale" : "sales"}, {member.activity} {member.activity === 1 ? "recorded action" : "recorded actions"}
+                  {member.sales} sales · {member.activity} recorded actions
                 </small>
               )}
               {member.pending && member.expires && (
@@ -1366,6 +1390,7 @@ function Team({ shop }: { shop: Shop }) {
                   GMT
                 </small>
               )}
+            </span>
             {(owner || member.role === "staff") && (
               <div className="daily-controls flex-wrap">
                 {!member.pending && (
@@ -1407,7 +1432,7 @@ function Team({ shop }: { shop: Shop }) {
                 </Button>
               </div>
             )}
-          </details>
+          </div>
         ))}
         {members.length > limit && <Button variant="outline" onClick={()=>setLimit(limit+10)}>Show more</Button>}
         {shop.error && <p role="alert">{shop.error}</p>}
@@ -1440,7 +1465,7 @@ function Team({ shop }: { shop: Shop }) {
           if (!v) setEditing(null);
         }}
         title={editing?.email ? "Edit access" : "Invite member"}
-        hint={editing?.email ? "Changing a role ends the current session." : undefined}
+        hint="Team members must sign in with this email within 48 hours. Changing a role ends their active session."
       >
         <form
           className="grid gap-3"
@@ -1699,7 +1724,7 @@ function ReceivingNetworks({ shop }: { shop: Shop }) {
   );
 }
 
-function SettlementHistory({ shop }: { shop: Shop }) {
+function SettlementHistory({ shop, fallback }: { shop: Shop; fallback: ReactNode }) {
   const [network, setNetwork] = useOption("currency","All",["GHS","USDC-Stellar","USDC-Base"]);
   const [limit,setLimit] = useState(10);
   const data = shop.data!;
@@ -1714,7 +1739,7 @@ function SettlementHistory({ shop }: { shop: Shop }) {
   return (
     <section className="work-card settlements">
       <div className="daily-heading">
-        <h2>Settlements</h2>
+        <h2>Online payments</h2>
         <label>
           <SelectControl
             aria-label="Settlement currency"
@@ -1729,6 +1754,7 @@ function SettlementHistory({ shop }: { shop: Shop }) {
           />
         </label>
       </div>
+      {fallback ?? <>
       {!paid.length && (
         <p className="daily-empty">
           {network === "All"
@@ -1776,15 +1802,18 @@ function SettlementHistory({ shop }: { shop: Shop }) {
         </div>
       ))}
       {paid.length > limit && <Button variant="outline" onClick={()=>setLimit(limit+10)}>Show more</Button>}
+      </>}
     </section>
   );
 }
 
 function Notifications({
+  fallback,
   shop,
   openInvoice,
 }: {
   shop: Shop;
+  fallback: ReactNode;
   openInvoice: (invoice: Invoice) => void;
 }) {
   const [filter, setFilter] = useOption("notice","All",["Overdue","Payment received",
@@ -1815,7 +1844,7 @@ function Notifications({
   const showVerification =
     verification && (verification !== "approved" || filter === "Verification") && (filter === "All" || filter === "Verification");
   return (
-    <div className="daily inbox">
+    <div className="daily">
       <SectionHeading title="Notifications" />
       <section className="work-card">
         <div className="work-filters-row">
@@ -1836,6 +1865,7 @@ function Notifications({
             </Button>
           ))}
         </div>
+        {fallback ?? <>
         {showVerification && (
           <div className="management-row">
             <div>
@@ -1853,11 +1883,11 @@ function Notifications({
               </small>
             </div>
             <a href="#payments" className="zy-button" data-kind="secondary">
-              <span className="sr-only">View payment settings</span><ChevronRight size={18} aria-hidden/>
+              View payment settings
             </a>
           </div>
         )}
-        {list.slice(0,limit).map((n,index) => (
+        {list.slice(0,limit).map((n) => (
           <div key={n.id} className="management-row">
             <div>
               <strong className={n.kind === "Overdue" ? "work-warning" : ""}>
@@ -1866,12 +1896,11 @@ function Notifications({
               </strong>
               <small>
                 {n.invoice.title}
-                {list[index-1]?.date.slice(0,10) !== n.date.slice(0,10) &&
-                  <time dateTime={n.date}>{n.date.slice(0,10)}</time>}
+                <time className="ml-3" dateTime={n.date}>{n.date.slice(0,10)}</time>
               </small>
             </div>
             <Button variant="outline" onClick={() => openInvoice(n.invoice)}>
-              <span className="sr-only">View invoice</span><ChevronRight size={18} aria-hidden/>
+              View invoice
             </Button>
           </div>
         ))}
@@ -1884,7 +1913,7 @@ function Notifications({
               </small>
             </div>
             <a href="#stock" className="zy-button" data-kind="secondary">
-              <span className="sr-only">View stock</span><ChevronRight size={18} aria-hidden/>
+              View stock
             </a>
           </div>
         ))}
@@ -1892,6 +1921,7 @@ function Notifications({
         {!list.length && !showVerification && !warnings.length && (
           <p className="daily-empty">No notifications here yet.</p>
         )}
+        </>}
       </section>
     </div>
   );

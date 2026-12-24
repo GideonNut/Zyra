@@ -7,7 +7,7 @@ import { Input } from "./ui/input";
 import { Panel } from "./workspace";
 import { SelectControl } from "@/design-system/select";
 import {
-  ChevronRight,
+  Package,
   Plus,
   Search,
   SlidersHorizontal,
@@ -118,8 +118,27 @@ export default function Stock({ shop }: { shop: Shop }) {
                 ]}
               />
             )}
-          <SelectControl aria-label="Stock level" value={level}
-            onChange={setLevel} options={levels.map(value=>({value,label:value==="All"?"All stock levels":value}))} />
+          </div>
+          <div className="work-filters-row stock-filters">
+            {levels.map((v) => (
+              <Button
+                key={v}
+                variant={level === v ? "default" : "outline"}
+                aria-pressed={level === v}
+                onClick={() => setLevel(v)}
+              >
+                <span>{v}</span>
+                <span className="stock-count">
+                  {
+                    products.filter(
+                      (p) =>
+                        (!category || category === p.category) &&
+                        (v === "All" || state(p) === v),
+                    ).length
+                  }
+                </span>
+              </Button>
+            ))}
           </div>
           {!filtered.length && (
             <p className="daily-empty">
@@ -131,6 +150,9 @@ export default function Stock({ shop }: { shop: Shop }) {
           {filtered.slice(0,limit).map((p) => (
             <div key={p.id} className="management-row catalog-row">
               <div className="product-name">
+                <span>
+                  <Package size={22} />
+                </span>
                 <div>
                   <strong>{p.name}</strong>
                   <small className="sku-detail">
@@ -150,23 +172,28 @@ export default function Stock({ shop }: { shop: Shop }) {
                 <small
                   className={state(p) === "In stock" ? "" : "work-warning"}
                 >
-                  {state(p) === "In stock" ? "Available" : state(p)}
+                  {state(p)}
                 </small>
                 {p.quantity ?? 0}
               </div>
               {manage && (
                 <div className="daily-controls">
+                  {!p.parentSku && (
+                    <Button variant="outline" onClick={() => edit("", p)}>
+                      <Plus />
+                      Add variant
+                    </Button>
+                  )}
                   <Button
-                    className="row-open" aria-label={`Edit product ${p.name}`}
                     variant="outline"
                     onClick={() => {
                       shop.setError("");
                       setDetails(p);
                     }}
                   >
-                    <ChevronRight size={18} aria-hidden/>
+                    Edit product
                   </Button>
-                  <Button className="stock-adjust" variant="outline" onClick={() => edit(p.sku)}>
+                  <Button variant="outline" onClick={() => edit(p.sku)}>
                     <SlidersHorizontal />
                     Adjust stock
                   </Button>
@@ -237,8 +264,7 @@ export default function Stock({ shop }: { shop: Shop }) {
               </label>
               {shop.error && <p role="alert">{shop.error}</p>}
               <Button disabled={shop.busy}>Save product</Button>
-              {!details.parentSku && <Button type="button" variant="outline" disabled={shop.busy}
-                onClick={()=>{setDetails(undefined);edit("",details)}}>Add variant</Button>}
+
             </form>
           )}
         </Panel>

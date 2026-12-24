@@ -8,7 +8,7 @@ import {
   ArrowUpRight,
 } from "@/design-system/icons";
 import { money } from "@/lib/merchant/analytics";
-import { BrandLine } from "@/components/workspace";
+import { BrandLine, Profile } from "@/components/workspace";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
@@ -194,7 +194,7 @@ function Checkout({ id }: { id: string }) {
       >
         {order ? (
           <>
-            <header><h1>{order.business}</h1></header>
+            <header className="work-identity"><Profile name={order.business} /><h1>{order.business}</h1></header>
             <div className="work-bill">
               <span>{order.paid ? "Amount paid" : "Invoice total"}</span>
               <p>{money(BigInt(order.amount), order.asset)}</p>

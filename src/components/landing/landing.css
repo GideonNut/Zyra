@@ -1558,7 +1558,3 @@
 .zyra-home .center h1 {font-size:clamp(2.25rem,6vw,4.5rem);line-height:1.07;letter-spacing:-.045em}
 .zyra-home .wrap h2 {font-size:clamp(1.625rem,4vw,2.75rem);line-height:1.14;letter-spacing:-.035em}
 .zyra-home .wrap.section-pad,.zyra-home .wrap.hero,.zyra-home .wrap.stellar {padding-block:clamp(32px,5vw,64px)}
-@media(max-width:760px){
-  .zyra-home .wrap.hero .art,.zyra-home .wrap.stellar .orbit {display:none}
-  .zyra-home .wrap.hero,.zyra-home .wrap.stellar {display:block;min-height:0}
-}
