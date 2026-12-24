@@ -42,7 +42,7 @@ const STATUS_OPTIONS = [
 ];
 
 const PAYMENT_METHOD_OPTIONS = [
-  { value: "mobile_money", label: "Mobile money", icon: <Smartphone aria-hidden="true" size={16} /> },
+  { value: "mobile_money", label: "MoMo", icon: <Smartphone aria-hidden="true" size={16} /> },
   { value: "card", label: "Card", icon: <CreditCard aria-hidden="true" size={16} /> },
   { value: "cash", label: "Cash", icon: <Cash aria-hidden="true" size={16} /> },
   { value: "crypto", label: "Crypto", icon: <Wallet aria-hidden="true" size={16} /> },

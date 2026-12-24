@@ -1,3 +1,4 @@
+import { ConfirmAction } from "@/design-system/merchant-feedback";
 import { SelectControl } from "@/design-system/select";
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
@@ -99,8 +100,6 @@ export function AddressManager({ companySlug }: AddressManagerProps) {
   }
 
   async function deleteAddress(addressId: string) {
-    if (!confirm('Are you sure you want to remove this address?')) return;
-
     setLoading(true);
     try {
       const res = await fetch(`/api/companies/${companySlug}/addresses?id=${addressId}`, {
@@ -251,14 +250,14 @@ export function AddressManager({ companySlug }: AddressManagerProps) {
                     Set Primary
                   </Button>
                 )}
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => deleteAddress(addr.id)}
-                  disabled={loading}
-                >
-                  Remove
-                </Button>
+                <ConfirmAction
+                  trigger={<Button type="button" variant="destructive" size="sm" disabled={loading}>Remove</Button>}
+                  title="Remove this address?"
+                  description="This address will be removed from your business."
+                  action="Remove address"
+                  danger
+                  onConfirm={() => void deleteAddress(addr.id)}
+                />
               </div>
             </div>
           ))}

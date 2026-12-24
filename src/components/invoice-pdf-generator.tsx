@@ -1,5 +1,6 @@
 'use client';
 
+import { useNotice } from "@/design-system/merchant-feedback";
 import { useState } from 'react';
 import jsPDF from 'jspdf';
 import { Button } from './ui/button';
@@ -12,6 +13,7 @@ interface InvoicePDFGeneratorProps {
 }
 
 export function InvoicePDFGenerator({ invoice, className }: InvoicePDFGeneratorProps) {
+  const notify = useNotice();
   const [isGenerating, setIsGenerating] = useState(false);
 
   const formatDate = (dateString: string) => {
@@ -152,7 +154,7 @@ export function InvoicePDFGenerator({ invoice, className }: InvoicePDFGeneratorP
         stack: error instanceof Error ? error.stack : undefined,
         invoice: invoice
       });
-      alert(`Failed to generate PDF: ${errorMessage}`);
+      notify(`Failed to generate PDF: ${errorMessage}`);
     } finally {
       setIsGenerating(false);
     }

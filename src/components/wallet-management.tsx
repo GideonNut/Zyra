@@ -1,5 +1,6 @@
 "use client";
 
+import { useNotice } from "@/design-system/merchant-feedback";
 import { useState } from "react";
 import { useActiveWallet, useActiveAccount, useWalletBalance } from "thirdweb/react";
 import { client } from "@/lib/constants";
@@ -31,6 +32,7 @@ import {
 } from "@/design-system/icons";
 
 export function WalletManagement() {
+  const notify = useNotice();
   const activeWallet = useActiveWallet();
   const account = useActiveAccount();
   const { data: balance } = useWalletBalance({ 
@@ -85,7 +87,7 @@ export function WalletManagement() {
       }
     } catch (error) {
       console.error("Failed to export wallet:", error);
-      alert("Failed to export wallet. Please try again.");
+      notify("Failed to export wallet. Please try again.");
     } finally {
       setIsExporting(false);
     }
@@ -99,16 +101,16 @@ export function WalletManagement() {
       // For inApp wallets, seed phrases are typically not available
       // as they use email-based authentication
       if (activeWallet.id === "inApp") {
-        alert("Email wallets (inApp) don't use seed phrases. Your wallet is secured by your email authentication. Use the export feature to backup your wallet.");
+        notify("Email wallets (inApp) don't use seed phrases. Your wallet is secured by your email authentication. Use the export feature to backup your wallet.");
         return;
       }
       
       // For other wallet types, try to get seed phrase
       // Note: Most wallet extensions don't expose seed phrases via API for security
-      alert("Seed phrase access is restricted for security. Please use your wallet extension's settings to view your recovery phrase.");
+      notify("Seed phrase access is restricted for security. Please use your wallet extension's settings to view your recovery phrase.");
     } catch (error) {
       console.error("Failed to get seed phrase:", error);
-      alert("Unable to retrieve seed phrase. Please use your wallet extension to view it.");
+      notify("Unable to retrieve seed phrase. Please use your wallet extension to view it.");
     } finally {
       setIsExporting(false);
     }
@@ -123,15 +125,15 @@ export function WalletManagement() {
       if (activeWallet.id === "inApp") {
         // Note: This requires the wallet to support private key export
         // Most inApp wallets don't expose private keys directly
-        alert("Private key export is not available for email wallets. Your wallet is secured by your email authentication. Use the export feature to backup your wallet.");
+        notify("Private key export is not available for email wallets. Your wallet is secured by your email authentication. Use the export feature to backup your wallet.");
         return;
       }
       
       // For other wallets, private keys are typically not exposed
-      alert("Private key access is restricted for security. Please use your wallet extension's export feature if available.");
+      notify("Private key access is restricted for security. Please use your wallet extension's export feature if available.");
     } catch (error) {
       console.error("Failed to get private key:", error);
-      alert("Unable to retrieve private key. Please use your wallet extension to export it if needed.");
+      notify("Unable to retrieve private key. Please use your wallet extension to export it if needed.");
     } finally {
       setIsExporting(false);
     }

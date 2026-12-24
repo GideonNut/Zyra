@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmAction } from "@/design-system/merchant-feedback";
 import { useEffect, useState } from "react";
 import type { Account } from "thirdweb/wallets";
 import { explorerAccountUrl, getStellarNetwork, getUsdcIssuer } from "@/lib/stellar";
@@ -107,7 +108,7 @@ export function MerchantWalletNotice({ wallet, account, slug = "" }: {
   const { address, status } = wallet;
   if (!status) return null;
   async function download() {
-    if (!address || !window.confirm("Save your secret Stellar Testnet key to a secure location. Anyone with this file can control this test wallet. Never share it.")) return;
+    if (!address) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -127,7 +128,13 @@ export function MerchantWalletNotice({ wallet, account, slug = "" }: {
       <a className="underline" href={explorerAccountUrl(address)} target="_blank" rel="noopener noreferrer">Stellar Testnet · {address.slice(0, 5)}…{address.slice(-5)}</a>
       {" · USDC enabled"}
       {wallet.legacy && <>{" · "}
-      <button className="underline" type="button" disabled={busy} onClick={download}>Back up secret key</button></>}
+      <ConfirmAction
+        trigger={<button className="underline" type="button" disabled={busy}>Back up secret key</button>}
+        title="Download your secret key?"
+        description="Anyone with this file can control your Stellar test wallet. Store it securely and never share it."
+        action="Download key"
+        onConfirm={() => void download()}
+      /></>}
       {failed && " Backup failed. Use the original signing wallet."}
     </>}
   </div>;

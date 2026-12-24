@@ -73,7 +73,7 @@ export default function Home() {
   return <Dashboard />;
 }
 
-function CopyLink({ path }: { path: string }) {
+function CopyLink({ path, fallback }: { path: string; fallback: () => void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -87,7 +87,7 @@ function CopyLink({ path }: { path: string }) {
         await navigator.clipboard.writeText(url);
         setCopied(true);
       } catch {
-        window.prompt("Copy invoice link", url);
+        fallback();
       }
     }}>
       <CopyLabel copied={copied} label="Copy link" />
@@ -95,23 +95,29 @@ function CopyLink({ path }: { path: string }) {
   );
 }
 
-function ShareInvoice({path}:{path:string}){
+function ShareInvoice({ path, fallback }: { path: string; fallback: () => void }){
   const enabled=typeof navigator!=="undefined" && typeof navigator.share==="function";
   return enabled?<Action variant="secondary" onClick={async()=>{
     const url=location.origin+path;
     try{await navigator.share({title:"Invoice",url})}
-    catch(e){if(!(e instanceof Error && e.name==="AbortError"))window.prompt("Copy invoice link",url)}
+    catch(e){if(!(e instanceof Error && e.name==="AbortError"))fallback()}
   }}>Share</Action>:null;
 }
 
 function InvoiceActions({ path }: { path: string }) {
+  const [showLink, setShowLink] = useState(false);
+  const fallback = () => setShowLink(true);
   return (
     <div className="work-links" onClick={e => e.stopPropagation()}>
       <Link className="zy-button" data-kind="primary" href={path}>
         Open invoice <ArrowUpRight size={16} />
       </Link>
-      <CopyLink key={path} path={path} />
-      <ShareInvoice path={path}/>
+      <CopyLink key={path} path={path} fallback={fallback} />
+      <ShareInvoice path={path} fallback={fallback} />
+      {showLink && (
+        <input aria-label="Invoice link" readOnly value={location.origin + path}
+          autoFocus onFocus={e => e.currentTarget.select()} onClick={e => e.currentTarget.select()} />
+      )}
     </div>
   );
 }
@@ -150,6 +156,7 @@ const emptyInvoices: Invoice[] = [];
 function Dashboard() {
   const section = useSyncExternalStore(subscribeSection, () => location.hash, () => "");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [draftSession, setDraftSession] = useState<string | null>(null);
   const [selectedSale, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -265,6 +272,7 @@ function Dashboard() {
   const selectedInvoice = visibleSale ?? (selectedSale && (lookup.loading || list.loading ? selectedSale : lookup.rows.find(i=>i.id===selectedSale.id)));
 
   const finishDraft = (invoice?: Invoice) => {
+    setConfirmDiscard(false);
     setDraftSession(null);
     setIsModalOpen(false);
     if (invoice) setSelectedInvoice(invoice);
@@ -297,11 +305,27 @@ function Dashboard() {
               key={draftKey}
               keepMounted={draftSession === draftKey}
               open={isModalOpen}
-              onOpenChange={setIsModalOpen}
-              title="Create invoice"
+              onOpenChange={open => {
+                setConfirmDiscard(false);
+                setIsModalOpen(open);
+              }}
+              title={confirmDiscard ? "Discard this draft?" : "Create invoice"}
               trigger={<Button><Plus />Create invoice</Button>}
             >
-                <LocalInvoice shop={shop} onEdit={() => setDraftSession(draftKey)} done={finishDraft} />
+              {confirmDiscard && (
+                <div className="space-y-4">
+                  <p>Your unsaved invoice details will be lost.</p>
+                  <div className="draft-actions">
+                    <Action autoFocus onClick={() => {
+                      setConfirmDiscard(false);
+                      requestAnimationFrame(() => document.getElementById("discard-draft")?.focus());
+                    }}>Keep editing</Action>
+                    <Action variant="danger" onClick={() => finishDraft()}>Discard draft</Action>
+                  </div>
+                </div>
+              )}
+              <LocalInvoice shop={shop} hidden={confirmDiscard} onDiscard={() => setConfirmDiscard(true)}
+                onEdit={() => setDraftSession(draftKey)} done={finishDraft} />
             </Panel>}
           </div>
         </div>
@@ -464,7 +488,7 @@ function Dashboard() {
             <CardHeader className="pb-3 md:pb-4">
               <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-4">
                 <div className="flex items-center gap-3 md:gap-4">
-                  <CardTitle role="heading" aria-level={2}>{recent ? "Recent invoices" : "Invoices"}</CardTitle>
+                  {recent && <CardTitle role="heading" aria-level={2}>Recent invoices</CardTitle>}
                   <div className="text-xs md:text-sm text-muted-foreground whitespace-nowrap">
                     {recent ? `${filteredAndSortedInvoices.length} of ${total}` : list.loading || list.failed ? null : `${list.total ? list.start+1 : 0}–${list.start+list.rows.length} of ${list.total}`}
                   </div>
@@ -557,7 +581,7 @@ function Dashboard() {
                               <TableCell className="py-3 md:py-4 hidden md:table-cell">
                                 <Badge variant="outline" className="text-xs whitespace-nowrap">
                                   {invoice.paymentMethod !== "crypto"
-                                    ? invoice.paymentMethod === "cash" ? "Cash" : invoice.paymentMethod === "card" ? "Card" : "Mobile Money"
+                                    ? invoice.paymentMethod === "cash" ? "Cash" : invoice.paymentMethod === "card" ? "Card" : "MoMo"
                                     : `Crypto`
                                   }
                                 </Badge>

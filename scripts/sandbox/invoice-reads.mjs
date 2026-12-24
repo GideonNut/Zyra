@@ -273,9 +273,9 @@ export async function dayReport(db, ctx, day) {
   );
   const methods = {
     cash: "Cash",
-    manual_mobile_money: "Manual MoMo",
+    manual_mobile_money: "MoMo",
     card: "Card",
-    mobile_money: "Mobile money",
+    mobile_money: "MoMo",
     crypto: "USDC",
   };
   const rows = data.entries.map((e) => ({ ...e, method: methods[e.method] }));

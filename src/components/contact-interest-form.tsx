@@ -1,5 +1,6 @@
 "use client";
 
+import { useNotice } from "@/design-system/merchant-feedback";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,6 +16,7 @@ export function ContactInterestForm({
   initialPhone = "",
   onSuccess
 }: ContactInterestFormProps = {}) {
+  const notify = useNotice();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [email, setEmail] = useState(initialEmail);
   const [phone, setPhone] = useState(initialPhone);
@@ -43,7 +45,7 @@ export function ContactInterestForm({
       // Reset form
       setEmail("");
       setPhone("");
-      alert("Thank you for your interest! We'll contact you soon.");
+      notify("Thank you for your interest! We'll contact you soon.");
       
       // Call onSuccess callback if provided
       if (onSuccess) {
@@ -51,7 +53,7 @@ export function ContactInterestForm({
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "An error occurred";
-      alert(`Error: ${message}`);
+      notify(`Error: ${message}`);
     } finally {
       setIsSubmitting(false);
     }

@@ -133,9 +133,8 @@
   flex: 1;
 }
 .zy-strip {
-  padding: 12px 16px 26px;
-  margin: 0 11px -16px;
-  border-radius: 17px 17px 0 0;
+  padding: 14px 16px;
+  border-radius: var(--radius) var(--radius) 0 0;
   background: color-mix(in srgb, var(--surface) 40%, var(--line));
   font-size: var(--zy-caption);
 }
@@ -889,11 +888,10 @@
 @media (max-width: 760px) {
   :root { --zy-title: 1.625rem; --zy-section: 1.25rem }
   .zy-stack > .zy-strip {
-    margin: 0;
-    padding: 14px 16px;
-    border-radius: var(--radius) var(--radius) 0 0;
-    border-bottom: 0;
     background: var(--soft, var(--ground));
   }
-  .zy-strip + .zy-card { border-top-left-radius: 0; border-top-right-radius: 0 }
 }
+.zy-strip { border-bottom: 0 }
+.zy-strip + .zy-card { border-top-left-radius: 0; border-top-right-radius: 0 }
+.app-notices .zy-toast { z-index: 110; overflow-wrap: anywhere }
+.app-notices .zy-toast button { flex: none }

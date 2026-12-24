@@ -220,7 +220,7 @@ function Checkout({ id }: { id: string }) {
                   ) : (
                     <>
                       <Smartphone />
-                      Mobile money
+                      MoMo
                     </>
                   )}
                 </strong>

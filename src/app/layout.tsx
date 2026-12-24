@@ -6,6 +6,7 @@ import "../design-system/fonts.css";
 import "../design-system/system.css";
 import "../design-system/workspace.css";
 
+import { NoticeProvider } from "@/design-system/merchant-feedback";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { BrandProvider } from "@/contexts/brand-context";
 import { BrandHeadClient } from "@/components/brand-head-client";
@@ -40,7 +41,7 @@ export default function RootLayout({
         <BrandProvider>
           <ThemeProvider>
             <BrandHeadClient />
-            {children}
+            <NoticeProvider>{children}</NoticeProvider>
           </ThemeProvider>
         </BrandProvider>
       </body>

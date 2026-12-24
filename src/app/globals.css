@@ -234,3 +234,20 @@
   opacity: 1;
   transform: translateY(0);
 }
+
+/* Prevent intrinsic field widths, especially iOS dates, from widening forms. */
+:where(input, select, textarea, fieldset) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+input:is([type="date"], [type="datetime-local"], [type="time"])::-webkit-date-and-time-value {
+  text-align: start;
+  min-width: 0;
+  margin: 0;
+}
+@media (max-width: 760px) {
+  :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="hidden"]) {
+    font-size: max(16px, 1rem);
+  }
+}

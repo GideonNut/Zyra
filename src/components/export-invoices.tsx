@@ -1,5 +1,6 @@
 "use client";
 
+import { useNotice } from "@/design-system/merchant-feedback";
 import type { Invoice } from "@/lib/invoice-filtering";
 import { decimal } from "@/lib/merchant/report";
 import { useState } from "react";
@@ -43,6 +44,7 @@ interface InvoiceData {
 }
 
 export function ExportInvoices({ invoices, className, loadAll, total=invoices.length }: ExportInvoicesProps) {
+  const notify = useNotice();
   const [isExporting, setIsExporting] = useState(false);
   const [exportFormat, setExportFormat] = useState<"csv" | "excel" | null>(
     null,
@@ -78,9 +80,7 @@ export function ExportInvoices({ invoices, className, loadAll, total=invoices.le
           ? "Cash"
           : inv.paymentMethod === "card"
             ? "Card"
-            : inv.checkoutPath
-              ? "Mobile Money"
-              : "Manual MoMo",
+            : "MoMo",
       status:
         inv.status === "Unpaid" && inv.receipts?.length
           ? "Part paid"
@@ -169,7 +169,7 @@ export function ExportInvoices({ invoices, className, loadAll, total=invoices.le
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (error) {
       console.error("Error exporting CSV:", error);
-      alert("Failed to export CSV file");
+      notify("Failed to export CSV file");
     } finally {
       setIsExporting(false);
       setExportFormat(null);
@@ -264,7 +264,7 @@ export function ExportInvoices({ invoices, className, loadAll, total=invoices.le
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     } catch (error) {
       console.error("Error exporting Excel:", error);
-      alert("Failed to export Excel file");
+      notify("Failed to export Excel file");
     } finally {
       setIsExporting(false);
       setExportFormat(null);

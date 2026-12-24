@@ -1,5 +1,6 @@
 "use client";
 
+import { useNotice } from "@/design-system/merchant-feedback";
 import Image from "next/image";
 
 import { SelectControl } from "@/design-system/select";
@@ -105,6 +106,7 @@ interface PaymentFormProps {
 }
 
 export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sandbox, testPaystack }: PaymentFormProps = {}) {
+  const notify = useNotice();
   const { brand, slug, refreshBrand } = useBrand();
   const [isCreating, setIsCreating] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
@@ -237,7 +239,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
       if (brand?.inventory?.enabled && values.paymentMethod !== "thirdweb_crypto") {
         const hasItems = values.selectedItems && values.selectedItems.length > 0;
         if (!hasItems) {
-          alert("Please select at least one item from inventory");
+          notify("Please select at least one item from inventory");
           setIsCreating(false);
           return;
         }
@@ -246,7 +248,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
           item => item.quantity > 0
         );
         if (!hasValidQuantities) {
-          alert("Please enter valid quantities for all selected items");
+          notify("Please enter valid quantities for all selected items");
           setIsCreating(false);
           return;
         }
@@ -290,12 +292,12 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
           else window.open(data.link, "_blank", "noopener,noreferrer");
         } else {
           if (!seller) {
-            alert("Your session has ended. Sign in again.");
+            notify("Your session has ended. Sign in again.");
             return;
           }
 
           if (values.currency !== "CRYPTO") {
-            alert("Choose the receive currency before creating this crypto invoice");
+            notify("Choose the receive currency before creating this crypto invoice");
             return;
           }
 
@@ -389,7 +391,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
           } else {
             await refreshBrand();
           }
-          alert(isCash ? 'Cash sale recorded successfully' : 'Sale recorded successfully without payment');
+          notify(isCash ? 'Cash sale recorded successfully' : 'Sale recorded successfully without payment');
         } else if (!isCash) {
           const key = getPaystackPublicKey(brand?.payment);
           if (window.PaystackPop && key?.startsWith(data.test ? "pk_test_" : "pk_live_")) {
@@ -405,7 +407,7 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
                 verifyPayment(data.reference);
               },
               onClose: function() {
-                alert('Payment cancelled');
+                notify('Payment cancelled');
               }
             });
             paystack.openIframe();
@@ -445,16 +447,16 @@ export function PaymentForm({ merchantAddress, onSuccess, receiver, verified, sa
       });
 
       if (response.ok) {
-        alert('Payment successful!');
+        notify('Payment successful!');
         if (onSuccess) {
           onSuccess();
         }
       } else {
-        alert('Payment verification failed');
+        notify('Payment verification failed');
       }
     } catch (error) {
       console.error('Error verifying payment:', error);
-      alert('Payment verification failed');
+      notify('Payment verification failed');
     }
   };
 

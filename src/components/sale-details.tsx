@@ -58,9 +58,7 @@ export function SaleDetails({
         ? "Card"
         : i.paymentMethod === "crypto"
           ? asset
-          : i.checkoutPath
-            ? "MoMo"
-            : "Manual MoMo";
+          : "MoMo";
   const rows: string[][] = (i.metadata?.selectedItems || []).map((l) => [
     l.name + " × " + l.quantity,
     cedi(BigInt(Math.round(l.price * 100 * l.quantity))),

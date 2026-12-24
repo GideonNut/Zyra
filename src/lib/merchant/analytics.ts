@@ -47,9 +47,7 @@ export function summarize(
         : BigInt(invoice.amount);
     const method =
       invoice.paymentMethod === "mobile_money"
-        ? invoice.checkoutPath
-          ? "MoMo"
-          : "Manual MoMo"
+        ? "MoMo"
         : invoice.paymentMethod === "crypto"
           ? "USDC"
           : invoice.paymentMethod === "card"

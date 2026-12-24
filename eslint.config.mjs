@@ -1,4 +1,4 @@
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypeScript from "eslint-config-next/typescript";
 
-export default [...nextVitals, ...nextTypeScript];
+export default [...nextVitals, ...nextTypeScript, { rules: { "no-alert": "error" } }];

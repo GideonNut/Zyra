@@ -57,7 +57,7 @@ test("dashboard through close, including retries and late receipts", async (t) =
   await write(confirm);
   const report = await snapshot(day);
   assert.equal(report.report.totals[0].gross, "37.5");
-  assert.match(csv(report.report), /Manual MoMo/);
+  assert.match(csv(report.report), /,"MoMo",/);
   const closed = await write({ action: "close", day });
   assert.ok(closed.report.closedAt);
   assert.deepEqual(closed.history, [day]);

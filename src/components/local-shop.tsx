@@ -987,11 +987,15 @@ export function LocalTools({
 }
 
 export function LocalInvoice({
+  hidden,
+  onDiscard,
   onEdit,
   shop,
   done,
 }: {
   shop: Shop;
+  hidden: boolean;
+  onDiscard: () => void;
   onEdit: () => void;
   done: (i?: Invoice) => void;
 }) {
@@ -1017,6 +1021,7 @@ export function LocalInvoice({
   return (
     <form
       className="space-y-4"
+      hidden={hidden}
       onChangeCapture={onEdit}
       onClickCapture={event => {
         if ((event.target as Element).closest("button, [role=option]")) onEdit();
@@ -1054,15 +1059,7 @@ export function LocalInvoice({
           return;
       }}
     >
-      <label>
-        Payment method
-        <SelectControl
-          name="method"
-          value={method}
-          onChange={value => { onEdit(); setMethod(value); }}
-          options={methods}
-        />
-      </label>
+      <PaymentMethod value={method} onChange={value => { onEdit(); setMethod(value); }} />
       <label>
         Invoice title
         <Input
@@ -1190,7 +1187,7 @@ export function LocalInvoice({
         <FeedbackLabel active={shop.busy} idle="Save invoice" feedback="Saving…" />
       </Button>
       <Button type="button" className="w-full" variant="outline" disabled={shop.busy}
-        onClick={() => { if (window.confirm("Discard this invoice draft?")) done(); }}>
+        id="discard-draft" onClick={onDiscard}>
         Discard draft
       </Button>
     </form>
@@ -1276,16 +1273,16 @@ export function Management({
               aria-current={section === "payments" ? "page" : undefined}
             >
               <CreditCard size={18} />
-              {verification.state === "approved"
-                ? "Payments"
-                : "Enable payments"}
+              <span className="settings-full">{verification.state === "approved" ? "Payments" : "Enable payments"}</span>
+              <span className="settings-short">Payments</span>
             </a>
             <a
               href="#settlements"
               aria-current={section === "settlements" ? "page" : undefined}
             >
               <ReceiptText size={18} />
-              Settlement history
+              <span className="settings-full">Settlement history</span>
+              <span className="settings-short">Settlements</span>
             </a>
           </nav>
         )}
@@ -1529,14 +1526,43 @@ function Team({ shop }: { shop: Shop }) {
 
 const methods = [
   ["cash", "Cash"],
-  ["manual_mobile_money", "Manual MoMo"],
-  ["mobile_money", "Online MoMo"],
+  ["mobile_money", "MoMo"],
   ["card", "Card"],
   ["stellar", "USDC on Stellar"],
   ["base", "USDC on Base"],
 ].map(([value, label]) => ({ value, label }));
+
+function PaymentMethod({ value, onChange, preference = false }: {
+  value: string;
+  onChange: (value: string) => void;
+  preference?: boolean;
+}) {
+  const manual = value === "manual_mobile_money";
+  const selected = manual ? "mobile_money" : value;
+  return (
+    <div>
+      <input name="method" type="hidden" value={value} />
+      <label>
+        {preference ? "Default payment method" : "Payment method"}
+        <SelectControl value={selected} onChange={onChange} options={methods} />
+      </label>
+      {selected === "mobile_money" && (
+        <label className="split-check">
+          <input
+            type="checkbox"
+            checked={!manual}
+            onChange={e => onChange(e.target.checked ? "mobile_money" : "manual_mobile_money")}
+          />
+          {preference ? "Create payment links by default" : "Create payment link"}
+        </label>
+      )}
+    </div>
+  );
+}
+
 function BusinessSettings({ shop }: { shop: Shop }) {
   const data = shop.data!;
+  const [method, setMethod] = useState(data.preferredMethod || "cash");
   const [accent, setAccent] = useState(data.preferences?.accent || "blue");
   const [note, setNote] = useState(data.preferences?.note || "");
   const [saved, setSaved] = useState(false);
@@ -1585,15 +1611,10 @@ function BusinessSettings({ shop }: { shop: Shop }) {
             />
           </label>
           {data.role === "owner" && (
-            <label>
-              Default payment method
-              <SelectControl
-                name="method"
-                defaultValue={data.preferredMethod || "cash"}
-                onChange={() => setSaved(false)}
-                options={methods}
-              />
-            </label>
+            <PaymentMethod preference value={method} onChange={value => {
+              setSaved(false);
+              setMethod(value);
+            }} />
           )}
         </div>
         <fieldset className="space-y-2">
@@ -1816,9 +1837,15 @@ function Notifications({
   fallback: ReactNode;
   openInvoice: (invoice: Invoice) => void;
 }) {
-  const [filter, setFilter] = useOption("notice","All",["Overdue","Payment received",
-    ...(shop.can("stock.read") ? ["Stock"] : []), ...(shop.data?.verification ? ["Verification"] : [])]);
-  const [limit,setLimit] = useState(10);
+  const categories = ["Overdue", "Payment received",
+    ...(shop.can("stock.read") ? ["Stock"] : []), ...(shop.data?.verification ? ["Verification"] : [])];
+  const [filter, setFilter] = useOption("notice", "All", categories);
+  const [limit, setLimit] = useState(10);
+  const options = ["All", ...categories];
+  function changeFilter(next: string) {
+    setLimit(10);
+    setFilter(next);
+  }
   const [today, setToday] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -1847,19 +1874,17 @@ function Notifications({
     <div className="daily">
       <SectionHeading title="Notifications" />
       <section className="work-card">
-        <div className="work-filters-row">
-          {[
-            "All",
-            "Overdue",
-            "Payment received",
-            ...(shop.can("stock.read") ? ["Stock"] : []),
-            ...(verification ? ["Verification"] : []),
-          ].map((v) => (
+        <div className="notice-select">
+          <SelectControl aria-label="Filter notifications" value={filter} onChange={changeFilter}
+            options={options.map(value => ({ value, label: value === "All" ? "All notifications" : value }))} />
+        </div>
+        <div className="work-filters-row notice-buttons">
+          {options.map((v) => (
             <Button
               key={v}
               variant={filter === v ? "default" : "outline"}
               aria-pressed={filter === v}
-              onClick={() => {setLimit(10);setFilter(v)}}
+              onClick={() => changeFilter(v)}
             >
               {v}
             </Button>
