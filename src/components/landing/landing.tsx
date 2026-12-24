@@ -459,6 +459,7 @@ export function Landing({ standalone = false }: { standalone?: boolean }) {
             </span>
             <a href="#top">Back to top</a>
           </div>
+          <div className="footer-wordmark" aria-hidden="true" />
         </div>
       </footer>
     </div>

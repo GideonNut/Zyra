@@ -1208,6 +1208,15 @@
     background: #101116;
     padding: 70px 0 calc(25px + env(safe-area-inset-bottom));
   }
+  .footer-wordmark {
+    width: 95%;
+    margin-inline: auto;
+    margin-top: clamp(48px, 8vw, 96px);
+    aspect-ratio: 594 / 170;
+    background: linear-gradient(rgb(255 255 255 / 10%), rgb(255 255 255 / 2%));
+    /* Fit the visible mark inside the padded 859 × 245 logo. */
+    mask: url("../../../public/zyra-logo.png") 46.4% 62.7% / 144.6% auto no-repeat;
+  }
   .directory {
     display: grid;
     grid-template-columns: 1.55fr 1fr 1fr 0.75fr;
